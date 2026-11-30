@@ -50,6 +50,8 @@ import {
 export type VacancyScopePlacement = CoordinationPlacement & {
   /** `core.person.area_id`; null si la persona no tiene área. */
   areaId: string | null;
+  /** `core.person.school_id`; solo lo usa la ubicación por escuela. */
+  schoolId?: string | null;
 };
 
 export type VacancyScope =

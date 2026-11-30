@@ -17,8 +17,15 @@ import { Vacancy } from './entities/vacancy.entity';
 import type {
   ScopedVacancyListResponseDto,
   VacancyListResponseDto,
+  VacancyPlacementDto,
   VacancyResponseDto,
+  VacancyScopeDto,
 } from './dto/vacancy.response.dto';
+import {
+  isSchoolNode,
+  placeVacancies,
+  type VacancyPlacement,
+} from './org-chart-vacancy-placement';
 import {
   buildVacancyAttributionIndex,
   resolveVacancyScope,
@@ -34,6 +41,7 @@ type PlacementRow = {
   full_name: string | null;
   area_id: string | null;
   area_name: string | null;
+  school_id: string | null;
 };
 
 /**
@@ -49,7 +57,8 @@ SELECT
   e.boss_id,
   p.full_name,
   p.area_id::text AS area_id,
-  a.name AS area_name
+  a.name AS area_name,
+  p.school_id::text AS school_id
 FROM placements e
 INNER JOIN core.person p
   ON p.id::text = e.person_id
@@ -58,6 +67,43 @@ LEFT JOIN core.area a ON a.id = p.area_id
 ORDER BY e.person_id, e.edge_rank, e.boss_id NULLS LAST
 `;
   return { sql, overlayIds: source.overlayIds };
+}
+
+/** Ubicación para la respuesta; sin ubicación calculada = sin asignar. */
+function toPlacementDto(
+  placement: VacancyPlacement | undefined,
+): VacancyPlacementDto {
+  if (!placement || placement.status === 'unassigned') {
+    return {
+      status: 'unassigned',
+      personId: null,
+      path: [],
+      via: null,
+      reason: null,
+      schoolId: null,
+      candidateIds: [],
+    };
+  }
+  if (placement.status === 'unresolved') {
+    return {
+      status: 'unresolved',
+      personId: null,
+      path: [...placement.path],
+      via: null,
+      reason: placement.reason,
+      schoolId: placement.schoolId,
+      candidateIds: [...placement.candidateIds],
+    };
+  }
+  return {
+    status: 'placed',
+    personId: placement.personId,
+    path: [...placement.path],
+    via: placement.via,
+    reason: null,
+    schoolId: placement.schoolId,
+    candidateIds: [],
+  };
 }
 
 @Injectable()
@@ -112,6 +158,7 @@ export class OrgChartVacancyService {
       areaName: row.area_name ?? '',
       areaId: row.area_id == null ? null : String(row.area_id),
       fullName: row.full_name ?? '',
+      schoolId: row.school_id == null ? null : String(row.school_id),
     }));
 
     const grouping = groupDirectoryByCoordination(
@@ -124,33 +171,103 @@ export class OrgChartVacancyService {
       personId,
       grouping,
     );
+    const attribution = buildVacancyAttributionIndex(placements, grouping);
+    const place = async (list: Vacancy[]) =>
+      placeVacancies(
+        list.map((v) => ({
+          id: String(v.id),
+          areaId: v.area_id == null ? null : String(v.area_id),
+          schoolId: v.school_id == null ? null : String(v.school_id),
+          programId: v.program_id == null ? null : String(v.program_id),
+        })),
+        placements,
+        grouping,
+        attribution,
+        await this.loadProgramSchools(list),
+      );
 
     let vacancies: Vacancy[] = [];
+    let placementById = new Map<string, VacancyPlacement>();
+    let responseScope: VacancyScopeDto;
     if (scope.kind === 'global') {
       vacancies = await this.findVisibleVacancies();
-    } else if (
-      (scope.kind === 'coordination' || scope.kind === 'direction') &&
-      scope.areaIds.length > 0
-    ) {
-      vacancies = await this.findVisibleVacancies(scope.areaIds);
+      responseScope = { kind: 'global', personId, areaName: null };
+    } else if (scope.kind === 'coordination' || scope.kind === 'direction') {
+      if (scope.areaIds.length > 0) {
+        vacancies = await this.findVisibleVacancies(scope.areaIds);
+      }
+      responseScope = { kind: scope.kind, personId, areaName: scope.areaName };
+    } else if (scope.reason === 'below-coordination') {
+      // Nodo dentro de una coordinación: su rama son las requisiciones
+      // ubicadas en él o debajo de él. Una cabeza de escuela muestra el bloque
+      // aunque no tenga ninguna.
+      const coordination = grouping.coordinations.find((c) =>
+        c.memberIds.includes(personId),
+      );
+      const heads = new Set(coordination?.headIds ?? []);
+      const areaIds = [
+        ...new Set(
+          placements
+            .filter((p) => heads.has(p.personId) && p.areaId)
+            .map((p) => p.areaId as string),
+        ),
+      ].sort();
+      const inCoordination =
+        areaIds.length > 0 ? await this.findVisibleVacancies(areaIds) : [];
+      const placed = await place(inCoordination);
+      const branch = inCoordination.filter((v) => {
+        const at = placed.get(String(v.id));
+        return at?.status === 'placed' && at.path.includes(personId);
+      });
+      if (
+        coordination &&
+        (branch.length > 0 || isSchoolNode(placements, grouping, personId))
+      ) {
+        vacancies = branch;
+        placementById = placed;
+        responseScope = {
+          kind: 'branch',
+          personId,
+          areaName: coordination.areaName,
+        };
+      } else {
+        responseScope = { kind: 'none', personId, areaName: null };
+      }
+    } else {
+      responseScope = { kind: 'none', personId, areaName: null };
     }
-    // `none` y coordinaciones sin área: lista vacía (no se asigna nada).
-    const attribution = buildVacancyAttributionIndex(placements, grouping);
+    if (vacancies.length > 0 && placementById.size === 0) {
+      placementById = await place(vacancies);
+    }
 
+    const unresolved = vacancies.filter(
+      (v) => placementById.get(String(v.id))?.status === 'unresolved',
+    );
     this.log.log(
-      `[OrgChartVacancies] scope=${scope.kind}${
+      `[OrgChartVacancies] scope=${responseScope.kind}${
         scope.kind === 'none' ? `(${scope.reason})` : ''
-      } person=${personId} version=${versionId} found=${vacancies.length}`,
+      } person=${personId} version=${versionId} found=${vacancies.length}${
+        unresolved.length > 0
+          ? ` unresolved=${unresolved
+              .map((v) => {
+                const at = placementById.get(String(v.id));
+                return `${v.id}:${at?.status === 'unresolved' ? at.reason : ''}`;
+              })
+              .join(',')}`
+          : ''
+      }`,
     );
 
     const items = await this.toResponseItems(vacancies);
     return {
-      // Grupo de cada requisición por su `area_id` (emblema en el panel).
+      // Grupo de cada requisición por su `area_id` (emblema en el panel) y su
+      // ubicación en un nodo (tarjeta en el mapa).
       items: items.map((item) => {
         const group =
           item.areaId == null
             ? undefined
             : attribution.get(String(item.areaId));
+        const placement = toPlacementDto(placementById.get(String(item.id)));
         return {
           ...item,
           coordination: group
@@ -160,17 +277,34 @@ export class OrgChartVacancyService {
                 headPersonIds: [...group.headPersonIds],
               }
             : null,
+          placement,
+          relation:
+            placement.status !== 'placed'
+              ? 'unresolved'
+              : placement.personId === personId
+                ? 'direct'
+                : 'descendant',
         };
       }),
-      scope: {
-        kind: scope.kind,
-        personId,
-        areaName:
-          scope.kind === 'coordination' || scope.kind === 'direction'
-            ? scope.areaName
-            : null,
-      },
+      scope: responseScope,
     };
+  }
+
+  /** Relación oficial programa → escuela de los programas de la lista. */
+  private async loadProgramSchools(
+    vacancies: Vacancy[],
+  ): Promise<Map<string, string | null>> {
+    const ids = this.collectIds(vacancies, (v) => v.program_id);
+    const map = new Map<string, string | null>();
+    if (ids.length === 0) return map;
+    const rows = await this.programRepo.find({ where: { id: In(ids) } });
+    for (const row of rows) {
+      map.set(
+        String(row.id),
+        row.school_id == null ? null : String(row.school_id),
+      );
+    }
+    return map;
   }
 
   /** Requisiciones `requisition_sent`, opcionalmente solo de esas áreas. */

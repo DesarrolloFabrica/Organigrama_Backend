@@ -29,9 +29,44 @@ export interface VacancyCoordinationDto {
   headPersonIds: string[];
 }
 
+/**
+ * Nodo de Organigrama al que pertenece la requisición (ver
+ * org-chart-vacancy-placement): el área delimita la rama y la escuela (o la
+ * escuela del programa) ubica el nodo.
+ */
+export interface VacancyPlacementDto {
+  /**
+   * `placed`: nodo confirmado; `unresolved`: tiene coordinación pero no un
+   * nodo inequívoco (cuenta en el total de la rama, nunca como directa);
+   * `unassigned`: área sin coordinación (solo la raíz la cuenta).
+   */
+  status: 'placed' | 'unresolved' | 'unassigned';
+  /** Nodo dueño; null si no está ubicada. */
+  personId: string | null;
+  /** Camino desde la cabeza (o la raíz) hasta el nodo; cabezas si no se ubicó. */
+  path: string[];
+  via: 'area' | 'school' | 'program-school' | 'direction' | null;
+  reason:
+    | 'school-without-node'
+    | 'school-ambiguous'
+    | 'multiple-heads'
+    | 'node-outside-branch'
+    | null;
+  /** Escuela usada (la de la requisición o la de su programa). */
+  schoolId: string | null;
+  /** Nodos en empate cuando `reason` es `school-ambiguous`. */
+  candidateIds: string[];
+}
+
 /** Vacante con su grupo; null si el área no corresponde a ninguno. */
 export interface ScopedVacancyResponseDto extends VacancyResponseDto {
   coordination: VacancyCoordinationDto | null;
+  placement: VacancyPlacementDto;
+  /**
+   * Respecto del nodo pedido: `direct` (su tarjeta), `descendant` (de un nodo
+   * de su rama) o `unresolved` (solo suma al total de la rama).
+   */
+  relation: 'direct' | 'descendant' | 'unresolved';
 }
 
 /** Envoltura de la respuesta del endpoint de vacantes. */
@@ -45,14 +80,16 @@ export interface VacancyListResponseDto {
  * - `coordination`: cabeza de coordinación, requisiciones de su área.
  * - `direction`: jefe de coordinaciones en la Dirección (Coordinación
  *   General), requisiciones de esas coordinaciones y de su propia área.
+ * - `branch`: nodo dentro de una coordinación (p. ej. la cabeza de una
+ *   escuela): requisiciones ubicadas en él o debajo de él.
  * - `none`: otro nodo; `items` vacío y el panel omite el bloque.
  */
 export interface VacancyScopeDto {
-  kind: 'global' | 'coordination' | 'direction' | 'none';
+  kind: 'global' | 'coordination' | 'direction' | 'branch' | 'none';
   personId: string;
   /**
-   * `coordination`: área oficial de la coordinación; `direction`: área de la
-   * persona. null en los demás alcances.
+   * `coordination` y `branch`: área oficial de la coordinación; `direction`:
+   * área de la persona. null en los demás alcances.
    */
   areaName: string | null;
 }
