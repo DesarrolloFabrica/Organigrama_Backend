@@ -76,6 +76,10 @@ describe('OrgChartVacancyService.getVacanciesForNode', () => {
       find: jest.fn().mockResolvedValue([vacancy('1', '100', 3)]),
     };
     const emptyRepo = { find: jest.fn().mockResolvedValue([]) };
+    // Escuela 7 en core.school (nombre que acompaña a la ubicación).
+    const schoolRepo = {
+      find: jest.fn().mockResolvedValue([{ id: '7', name: 'ESCUELA SIETE' }]),
+    };
     // Programa 600 → escuela 7 (relación oficial core.program.school_id).
     const programRepo = {
       find: jest
@@ -93,7 +97,7 @@ describe('OrgChartVacancyService.getVacanciesForNode', () => {
     service = new OrgChartVacancyService(
       vacancyRepo as never,
       emptyRepo as never,
-      emptyRepo as never,
+      schoolRepo as never,
       programRepo as never,
       dataSource as never,
     );
@@ -207,8 +211,14 @@ describe('OrgChartVacancyService.getVacanciesForNode', () => {
     const res = await service.getVacanciesForNode('22', '4');
     expect(res.items[0]).toMatchObject({
       relation: 'direct',
-      placement: { via: 'program-school', schoolId: '7' },
+      placement: {
+        via: 'program-school',
+        schoolId: '7',
+        // Sin escuela propia: el nombre es el de la escuela del programa.
+        schoolName: 'ESCUELA SIETE',
+      },
     });
+    expect(res.items[0].schoolName).toBeNull();
   });
 
   it('cabeza de escuela sin requisiciones → bloque visible y vacío', async () => {

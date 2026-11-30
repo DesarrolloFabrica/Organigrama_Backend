@@ -72,7 +72,10 @@ ORDER BY e.person_id, e.edge_rank, e.boss_id NULLS LAST
 /** Ubicación para la respuesta; sin ubicación calculada = sin asignar. */
 function toPlacementDto(
   placement: VacancyPlacement | undefined,
+  schoolNames: ReadonlyMap<string, string | null> = new Map(),
 ): VacancyPlacementDto {
+  const schoolName = (id: string | null) =>
+    id ? (schoolNames.get(id) ?? null) : null;
   if (!placement || placement.status === 'unassigned') {
     return {
       status: 'unassigned',
@@ -81,6 +84,7 @@ function toPlacementDto(
       via: null,
       reason: null,
       schoolId: null,
+      schoolName: null,
       candidateIds: [],
     };
   }
@@ -92,6 +96,7 @@ function toPlacementDto(
       via: null,
       reason: placement.reason,
       schoolId: placement.schoolId,
+      schoolName: schoolName(placement.schoolId),
       candidateIds: [...placement.candidateIds],
     };
   }
@@ -102,6 +107,7 @@ function toPlacementDto(
     via: placement.via,
     reason: null,
     schoolId: placement.schoolId,
+    schoolName: schoolName(placement.schoolId),
     candidateIds: [],
   };
 }
@@ -259,6 +265,18 @@ export class OrgChartVacancyService {
     );
 
     const items = await this.toResponseItems(vacancies);
+    // Nombre de la escuela que ubicó cada requisición (también la del
+    // programa): encabeza su grupo en el resumen del padre.
+    const placementSchoolNames = await this.buildNameMap(
+      this.schoolRepo,
+      [
+        ...new Set(
+          [...placementById.values()].map((p) =>
+            p.status === 'unassigned' ? null : p.schoolId,
+          ),
+        ),
+      ].filter((id): id is string => Boolean(id)),
+    );
     return {
       // Grupo de cada requisición por su `area_id` (emblema en el panel) y su
       // ubicación en un nodo (tarjeta en el mapa).
@@ -267,7 +285,10 @@ export class OrgChartVacancyService {
           item.areaId == null
             ? undefined
             : attribution.get(String(item.areaId));
-        const placement = toPlacementDto(placementById.get(String(item.id)));
+        const placement = toPlacementDto(
+          placementById.get(String(item.id)),
+          placementSchoolNames,
+        );
         return {
           ...item,
           coordination: group

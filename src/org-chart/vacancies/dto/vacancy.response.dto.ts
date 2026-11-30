@@ -54,6 +54,8 @@ export interface VacancyPlacementDto {
     | null;
   /** Escuela usada (la de la requisición o la de su programa). */
   schoolId: string | null;
+  /** Nombre oficial de esa escuela (`core.school`); null si no hay escuela. */
+  schoolName: string | null;
   /** Nodos en empate cuando `reason` es `school-ambiguous`. */
   candidateIds: string[];
 }
