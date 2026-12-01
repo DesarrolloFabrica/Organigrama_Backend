@@ -87,27 +87,74 @@ describe('isWorkforceEventCurrent', () => {
     ).toBe(true);
   });
 
-  it('con inicio y sin fin es una novedad de un solo día (fin = inicio)', () => {
-    // Caso real: INCAPACIDAD TAKEN desde 2026-09-10 sin fecha fin seguía
-    // mostrándose vigente meses después.
-    expect(
-      isWorkforceEventCurrent(
-        { status: 'TAKEN', startDate: '2026-08-01', endDate: null },
-        today,
-      ),
-    ).toBe(false);
-    expect(
-      isWorkforceEventCurrent(
-        { status: 'PENDING', startDate: '2026-08-19', endDate: null },
-        today,
-      ),
-    ).toBe(true);
-    expect(
-      isWorkforceEventCurrent(
-        { status: 'APPROVED', startDate: '2026-08-20', endDate: null },
-        today,
-      ),
-    ).toBe(false);
+  describe('con inicio y sin fin (Orbit: "Desde …", duración indeterminada)', () => {
+    it('sigue vigente si no hay una novedad posterior del mismo tipo', () => {
+      expect(
+        isWorkforceEventCurrent(
+          { status: 'TAKEN', startDate: '2026-08-01', endDate: null },
+          today,
+        ),
+      ).toBe(true);
+      expect(
+        isWorkforceEventCurrent(
+          {
+            status: 'APPROVED',
+            startDate: '2026-08-01',
+            endDate: null,
+            nextSameTypeStartDate: null,
+          },
+          today,
+        ),
+      ).toBe(true);
+    });
+
+    it('termina el día anterior a la siguiente novedad del mismo tipo', () => {
+      // Caso real: INCAPACIDAD TAKEN desde 2026-09-10 sin fin, seguida de otra
+      // INCAPACIDAD desde 2026-09-14.
+      const real = {
+        status: 'TAKEN',
+        startDate: '2026-09-10',
+        endDate: null,
+        nextSameTypeStartDate: '2026-09-14',
+      };
+      expect(isWorkforceEventCurrent(real, '2026-09-13')).toBe(true);
+      expect(isWorkforceEventCurrent(real, '2026-09-14')).toBe(false);
+      expect(isWorkforceEventCurrent(real, '2026-12-01')).toBe(false);
+    });
+
+    it('una siguiente futura no la cierra antes de tiempo', () => {
+      expect(
+        isWorkforceEventCurrent(
+          {
+            status: 'APPROVED',
+            startDate: '2026-08-01',
+            endDate: null,
+            nextSameTypeStartDate: '2026-08-25',
+          },
+          today,
+        ),
+      ).toBe(true);
+    });
+
+    it('no aplica a futuras ni a las que tienen fin', () => {
+      expect(
+        isWorkforceEventCurrent(
+          { status: 'APPROVED', startDate: '2026-08-20', endDate: null },
+          today,
+        ),
+      ).toBe(false);
+      expect(
+        isWorkforceEventCurrent(
+          {
+            status: 'APPROVED',
+            startDate: '2026-08-10',
+            endDate: '2026-08-25',
+            nextSameTypeStartDate: '2026-08-12',
+          },
+          today,
+        ),
+      ).toBe(true);
+    });
   });
 
   describe('escenarios de presencia', () => {

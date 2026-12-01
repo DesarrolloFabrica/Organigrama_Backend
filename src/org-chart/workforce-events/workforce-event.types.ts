@@ -41,4 +41,10 @@ export type WorkforceEventSchedule = {
   status: string;
   startDate: string | null;
   endDate: string | null;
+  /**
+   * Solo para novedades con inicio y sin fin: inicio de la siguiente novedad
+   * del MISMO tipo de la misma persona (no rechazada ni cancelada) que empieza
+   * después. Si existe, la novedad abierta termina el día anterior.
+   */
+  nextSameTypeStartDate?: string | null;
 };

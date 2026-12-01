@@ -44,12 +44,14 @@ export function todayDateOnly(now: Date = new Date()): string {
  * - el estado no es REJECTED / CANCELLED
  * - y `today` cae entre inicio y fin, ambos inclusive.
  *
- * Fechas faltantes:
- * - sin inicio ni fin → vigente (sin cambios respecto a la regla anterior);
+ * Fechas faltantes (Orbit deja la fecha fin opcional y la muestra como
+ * "Desde <inicio>", es decir, duración indeterminada):
+ * - sin inicio ni fin → vigente (regla original; hoy no hay filas así);
  * - sin inicio → abierta hacia atrás;
- * - con inicio y sin fin → novedad de un solo día (fin = inicio). Orbit siempre
- *   guarda el fin (en los de un día, fin = inicio); un fin nulo no puede dejar
- *   la novedad vigente para siempre.
+ * - con inicio y sin fin → abierta, salvo que Orbit registre después otra
+ *   novedad del mismo tipo para la persona: entonces termina el día anterior
+ *   al inicio de esa siguiente (p. ej. una incapacidad que se reemplaza por
+ *   la siguiente incapacidad con fechas).
  */
 export function isWorkforceEventCurrent(
   event: WorkforceEventSchedule,
@@ -60,7 +62,7 @@ export function isWorkforceEventCurrent(
   }
 
   const start = event.startDate;
-  const end = event.endDate ?? start;
+  const end = event.endDate;
 
   if (!start && !end) {
     return true;
@@ -69,6 +71,14 @@ export function isWorkforceEventCurrent(
     return false;
   }
   if (end && today > end) {
+    return false;
+  }
+  if (
+    !end &&
+    start &&
+    event.nextSameTypeStartDate &&
+    today >= event.nextSameTypeStartDate
+  ) {
     return false;
   }
   return true;

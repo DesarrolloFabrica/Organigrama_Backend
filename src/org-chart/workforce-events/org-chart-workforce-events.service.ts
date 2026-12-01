@@ -19,6 +19,20 @@ const LOG_TAG = '[OrgChartWorkforceEvents]';
 const LIST_LIMIT = 50;
 const PERSON_ID_RE = /^\d+$/;
 
+/**
+ * Para una novedad con inicio y sin fin (Orbit la muestra como "Desde …",
+ * duración indeterminada): inicio de la siguiente novedad del mismo tipo de la
+ * misma persona, no rechazada ni cancelada. La abierta termina el día anterior.
+ */
+const NEXT_SAME_TYPE_JOIN = `LEFT JOIN LATERAL (
+           SELECT MIN(n.start_date) AS start_date
+           FROM workforce_events.event n
+           WHERE n.person_id = e.person_id
+             AND n.event_type_id = e.event_type_id
+             AND n.status NOT IN ('REJECTED', 'CANCELLED')
+             AND n.start_date > e.start_date
+         ) nxt ON e.end_date IS NULL AND e.start_date IS NOT NULL`;
+
 type EventRow = {
   id: string;
   person_id: string;
@@ -30,6 +44,7 @@ type EventRow = {
   end_date: string | null;
   start_time: string | null;
   end_time: string | null;
+  next_same_type_start_date: string | null;
   created_at: Date | string;
   updated_at: Date | string;
   created_by_person_id: string | null;
@@ -108,6 +123,7 @@ export class OrgChartWorkforceEventsService {
            to_char(e.end_date, 'YYYY-MM-DD') AS end_date,
            to_char(e.start_time, 'HH24:MI') AS start_time,
            to_char(e.end_time, 'HH24:MI') AS end_time,
+           to_char(nxt.start_date, 'YYYY-MM-DD') AS next_same_type_start_date,
            e.created_at,
            e.updated_at,
            creator.id::text AS created_by_person_id,
@@ -115,6 +131,7 @@ export class OrgChartWorkforceEventsService {
          FROM workforce_events.event e
          INNER JOIN workforce_events.event_type t ON t.id = e.event_type_id
          LEFT JOIN core.person creator ON creator.id = e.created_by_person_id
+         ${NEXT_SAME_TYPE_JOIN}
          WHERE e.person_id = $1
          ORDER BY e.created_at DESC
          LIMIT $2`,
@@ -161,7 +178,8 @@ export class OrgChartWorkforceEventsService {
 
     try {
       // Misma regla que `isWorkforceEventCurrent`: "hoy" en America/Bogota
-      // (la sesión de la BD está en UTC) y fin nulo = novedad de un día.
+      // (la sesión de la BD está en UTC); un fin nulo queda abierto hasta la
+      // siguiente novedad del mismo tipo de la persona.
       const today = todayDateOnly();
       const rows = await this.dataSource.query<CurrentEventRow[]>(
         `SELECT
@@ -174,13 +192,14 @@ export class OrgChartWorkforceEventsService {
            e.created_at
          FROM workforce_events.event e
          INNER JOIN workforce_events.event_type t ON t.id = e.event_type_id
+         ${NEXT_SAME_TYPE_JOIN}
          WHERE e.person_id = ANY($1::bigint[])
            AND e.status NOT IN ('REJECTED', 'CANCELLED')
            AND (
              (e.start_date IS NULL AND e.end_date IS NULL)
              OR (
                $2::date >= COALESCE(e.start_date, $2::date)
-               AND $2::date <= COALESCE(e.end_date, e.start_date, $2::date)
+               AND $2::date <= COALESCE(e.end_date, nxt.start_date - 1, $2::date)
              )
            )
          ORDER BY e.person_id ASC, e.created_at DESC`,
@@ -248,6 +267,7 @@ export class OrgChartWorkforceEventsService {
         status: row.status,
         startDate,
         endDate,
+        nextSameTypeStartDate: toDateOnly(row.next_same_type_start_date),
       }),
     };
   }

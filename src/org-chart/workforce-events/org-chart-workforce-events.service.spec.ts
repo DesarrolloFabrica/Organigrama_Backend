@@ -156,7 +156,7 @@ describe('OrgChartWorkforceEventsService', () => {
     expect(attached.children[0]?.current_workforce_event).toBeNull();
   });
 
-  it('consulta vigentes con el "hoy" de Bogotá y fin nulo = inicio', async () => {
+  it('consulta vigentes con el "hoy" de Bogotá y cierre por la siguiente del mismo tipo', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-02T01:30:00.000Z') }); // 1-dic 20:30 COT
     try {
       dataSource.query.mockResolvedValue([]);
@@ -168,7 +168,10 @@ describe('OrgChartWorkforceEventsService', () => {
       ];
       expect(params).toEqual([['10', '11'], '2026-12-01']);
       expect(sql).not.toMatch(/CURRENT_DATE/);
-      expect(sql).toMatch(/COALESCE\(e\.end_date, e\.start_date, \$2::date\)/);
+      expect(sql).toMatch(
+        /COALESCE\(e\.end_date, nxt\.start_date - 1, \$2::date\)/,
+      );
+      expect(sql).toMatch(/n\.event_type_id = e\.event_type_id/);
     } finally {
       jest.useRealTimers();
     }

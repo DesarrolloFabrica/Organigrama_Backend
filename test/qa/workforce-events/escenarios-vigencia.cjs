@@ -66,10 +66,10 @@ function badge(node) {
     leaderId = '900100';
   }
   const base = await snapshot(PORTS.fix, tokens.fix, leaderId);
-  members = [...base.values()].filter((n) => n.nodeKind !== 'vacancy' && String(n.id) !== String(leaderId)).slice(0, 10).map((n) => String(n.id));
-  if (members.length < 10) throw new Error(`solo ${members.length} personas bajo ${leaderId}`);
+  members = [...base.values()].filter((n) => n.nodeKind !== 'vacancy' && String(n.id) !== String(leaderId)).slice(0, 12).map((n) => String(n.id));
+  if (members.length < 12) throw new Error(`solo ${members.length} personas bajo ${leaderId}`);
 
-  const [A, B, C, D, E, F, G, H, I, J] = members;
+  const [A, B, C, D, E, F, G, H, I, J, K, L] = members;
   const T = { INCAP: 26, LIC: 23, PERM: 24, PREM: 6, OTRO: 27 };
   const ins = async (person, type, status, start, end, label) => {
     const { rows: [r] } = await db.query(
@@ -95,13 +95,16 @@ function badge(node) {
   await ins(I, T.INCAP, 'TAKEN', d(-78), d(-77), 'caso real: incapacidad posterior');
   await ins(I, T.PERM, 'TAKEN', d(-14), d(-8), 'caso real: permiso no remunerado');
   await ins(J, T.PERM, 'APPROVED', d(0), null, 'inicio hoy sin fin');
+  ids.K = await ins(K, T.INCAP, 'TAKEN', d(-20), null, 'incapacidad indeterminada sin posterior');
+  await ins(L, T.INCAP, 'APPROVED', d(-15), null, 'incapacidad indeterminada + cita de otro tipo');
+  await ins(L, T.PERM, 'TAKEN', d(-3), d(-3), 'permiso de otro tipo posterior');
 
-  const expected1 = { A: true, B: false, C: true, D: false, E: true, F: false, G: false, H: true, I: false, J: true };
-  const people = { A, B, C, D, E, F, G, H, I, J };
+  const expected1 = { A: true, B: false, C: true, D: false, E: true, F: false, G: false, H: true, I: false, J: true, K: true, L: true };
+  const people = { A, B, C, D, E, F, G, H, I, J, K, L };
   const labels = {
     A: 'Incapacidad vigente', B: 'Incapacidad terminó ayer', C: 'Incapacidad termina hoy', D: 'Vacaciones futuras',
     E: 'Vacaciones vigentes', F: 'Permiso cancelado', G: 'Sin ausencias', H: 'Varias novedades (1 terminada, 1 hoy, 1 pendiente, 1 cancelada)',
-    I: 'Caso real reproducido (inicio sin fin)', J: 'Inicio hoy sin fin',
+    I: 'Caso real reproducido (inicio sin fin)', J: 'Inicio hoy sin fin', K: 'Incapacidad sin fin y sin posterior (no se oculta)', L: 'Incapacidad sin fin + novedad posterior de otro tipo',
   };
 
   let fails = 0;
@@ -136,7 +139,8 @@ function badge(node) {
   await db.query(`UPDATE workforce_events.event SET status = 'CANCELLED' WHERE id = $1`, [ids.E]); // Orbit cancela las vacaciones
   await ins(G, T.INCAP, 'APPROVED', d(0), d(1), 'nueva incapacidad registrada en Orbit');
   await db.query(`UPDATE workforce_events.event SET end_date = $1 WHERE id = $2`, [d(-82), ids.I]); // Orbit completa la fecha fin
-  const expected2 = { ...expected1, A: false, E: false, G: true };
+  await db.query(`UPDATE workforce_events.event SET end_date = $1 WHERE id = $2`, [d(-1), ids.K]); // Orbit cierra la indeterminada
+  const expected2 = { ...expected1, A: false, E: false, G: true, K: false };
   await report('Fase B — tras actualizar en Orbit (sin reiniciar backend)', expected2);
 
   await db.query(`DELETE FROM workforce_events.event WHERE observation LIKE $1`, [`${TAG}%`]);
