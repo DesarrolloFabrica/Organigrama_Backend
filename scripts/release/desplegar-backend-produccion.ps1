@@ -27,6 +27,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# En Windows PowerShell 5.1, lo que un ejecutable escribe en stderr (git y
+# gcloud informan progreso por ahí) se vuelve error terminante con 'Stop'.
+# Los comandos nativos se evalúan por su código de salida.
+function Invoke-Nativo([scriptblock]$Bloque) {
+  $previa = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { & $Bloque 2>&1 | ForEach-Object { "$_" } }
+  finally { $ErrorActionPreference = $previa }
+}
+
 $repo = (git rev-parse --show-toplevel).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Ejecutar dentro del repositorio del backend.' }
 Set-Location $repo
@@ -35,7 +46,8 @@ $sha = (git rev-parse --verify "$Commit^{commit}").Trim()
 if ($sha -notmatch '^[0-9a-f]{40}$') { throw "Commit inválido: $Commit" }
 $corto = $sha.Substring(0, 7)
 
-git fetch origin --quiet
+Invoke-Nativo { git fetch origin --quiet }
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo consultar origin.' }
 $remotas = git branch -r --contains $sha
 if (-not $remotas) {
   throw "El commit $corto no está publicado en origin. Publicar la rama antes de desplegar."
@@ -55,16 +67,19 @@ if (Test-Path $staging) {
 New-Item -ItemType Directory -Force $staging | Out-Null
 $zip = "$staging.zip"
 # Sin conversión CRLF: Cloud Build ejecuta bash en Linux.
-git -c core.autocrlf=false archive --format=zip -o $zip $sha
+Invoke-Nativo { git -c core.autocrlf=false archive --format=zip -o $zip $sha }
+if ($LASTEXITCODE -ne 0) { throw 'git archive falló.' }
 Expand-Archive -Path $zip -DestinationPath $staging
 Remove-Item -Force -Confirm:$false $zip
 
 Write-Host "== Cloud Build ($corto, tag $TrafficTag): fotos del bucket privado + verificación + revisión sin tráfico"
-gcloud builds submit $staging `
-  --project=$Project `
-  --region=$Region `
-  --config="$staging\cloudbuild.production.yaml" `
-  --substitutions="_GIT_SHA=$sha,_TRAFFIC_TAG=$TrafficTag"
+Invoke-Nativo {
+  gcloud builds submit $staging `
+    --project=$Project `
+    --region=$Region `
+    --config="$staging\cloudbuild.production.yaml" `
+    --substitutions="_GIT_SHA=$sha,_TRAFFIC_TAG=$TrafficTag"
+}
 $codigo = $LASTEXITCODE
 
 if ($staging -like '*\organigrama-backend-release-*') {
