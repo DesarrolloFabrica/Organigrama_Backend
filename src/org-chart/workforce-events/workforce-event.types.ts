@@ -43,8 +43,9 @@ export type WorkforceEventSchedule = {
   endDate: string | null;
   /**
    * Solo para novedades con inicio y sin fin: inicio de la siguiente novedad
-   * del MISMO tipo de la misma persona (no rechazada ni cancelada) que empieza
+   * del MISMO tipo de la misma persona en estado APPROVED o TAKEN que empieza
    * después. Si existe, la novedad abierta termina el día anterior.
+   * Regla provisional de Organigrama, no confirmada por Orbit.
    */
   nextSameTypeStartDate?: string | null;
 };

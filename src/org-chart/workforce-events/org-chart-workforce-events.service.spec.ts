@@ -172,6 +172,8 @@ describe('OrgChartWorkforceEventsService', () => {
         /COALESCE\(e\.end_date, nxt\.start_date - 1, \$2::date\)/,
       );
       expect(sql).toMatch(/n\.event_type_id = e\.event_type_id/);
+      // Solo cierran APPROVED / TAKEN (una pendiente o cancelada no cierra)
+      expect(sql).toMatch(/n\.status IN \('APPROVED', 'TAKEN'\)/);
     } finally {
       jest.useRealTimers();
     }

@@ -20,16 +20,19 @@ const LIST_LIMIT = 50;
 const PERSON_ID_RE = /^\d+$/;
 
 /**
+ * REGLA PROVISIONAL DE ORGANIGRAMA (no confirmada por Orbit).
  * Para una novedad con inicio y sin fin (Orbit la muestra como "Desde …",
  * duración indeterminada): inicio de la siguiente novedad del mismo tipo de la
- * misma persona, no rechazada ni cancelada. La abierta termina el día anterior.
+ * misma persona en estado APPROVED o TAKEN. La abierta termina el día anterior,
+ * así que una siguiente futura no la cierra antes de tiempo. PENDING,
+ * NOT_TAKEN, REJECTED y CANCELLED nunca la cierran.
  */
 const NEXT_SAME_TYPE_JOIN = `LEFT JOIN LATERAL (
            SELECT MIN(n.start_date) AS start_date
            FROM workforce_events.event n
            WHERE n.person_id = e.person_id
              AND n.event_type_id = e.event_type_id
-             AND n.status NOT IN ('REJECTED', 'CANCELLED')
+             AND n.status IN ('APPROVED', 'TAKEN')
              AND n.start_date > e.start_date
          ) nxt ON e.end_date IS NULL AND e.start_date IS NOT NULL`;
 

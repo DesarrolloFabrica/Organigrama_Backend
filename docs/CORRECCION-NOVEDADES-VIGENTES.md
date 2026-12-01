@@ -35,10 +35,14 @@ En producción hay una sola fila sin fin de 131: la INCAPACIDAD de la persona 11
 
 ## Regla aplicada
 
-1. **Fin nulo con inicio:** la novedad queda abierta, igual que en Orbit. Deja de estar vigente cuando empieza la siguiente novedad del **mismo tipo** de la misma persona que no esté rechazada ni cancelada: termina el día anterior.
+1. **Fin nulo con inicio:** la novedad queda abierta, igual que en Orbit. Deja de estar vigente cuando empieza la siguiente novedad del **mismo tipo** de la misma persona en estado **APPROVED o TAKEN**: termina el día anterior.
    - Para la persona 1193, el fin efectivo es el 13-sep.
    - Una incapacidad abierta sin otra posterior sigue visible.
    - Una novedad posterior de otro tipo, como una cita o un permiso, no la cierra.
+   - Una posterior PENDING, NOT_TAKEN, REJECTED o CANCELLED no la cierra.
+   - Una posterior APPROVED o TAKEN con fecha futura solo la cierra cuando empieza, nunca antes.
+
+> **Regla provisional de Organigrama.** Este cierre inferido no es una regla oficial confirmada por Orbit. Orbit no define cuándo termina una novedad sin fecha fin. Si Orbit publica una regla oficial, o empieza a exigir la fecha fin, hay que revisar esto. La solución de fondo es completar la fecha fin en Orbit.
 2. **«Hoy» en America/Bogota:** se usa la misma fecha en el SQL (`$2::date`) y en `isCurrent`. Antes, el SQL usaba `CURRENT_DATE` en UTC y el proceso también corría en UTC.
 3. **Sin cambios:**
    - las novedades sin inicio ni fin siguen vigentes (regla original, hoy no hay filas así);
@@ -53,7 +57,8 @@ Orbit no tiene un tipo VACACIONES. Las vacaciones se registran sobre todo como P
 ## Pruebas
 
 - Unitarias: suite `src/org-chart`, 496 en verde.
-- Integración: `test/qa/workforce-events/escenarios-vigencia.cjs` cubre 12 escenarios en dos fases. La segunda fase cambia los datos «en Orbit» sin reiniciar el backend. Todo en verde.
+- Integración: `test/qa/workforce-events/escenarios-vigencia.cjs` cubre 18 personas en dos fases. La segunda fase cambia los datos «en Orbit» sin reiniciar el backend. Todo en verde.
+  - Incluye una incapacidad abierta seguida de otra posterior en cada uno de estos estados: pendiente, aprobada futura, cancelada, rechazada, aprobada ya iniciada, tomada ya iniciada y no tomada.
 - Producción, en solo lectura: la única persona que cambia es la 1193; las otras 7 ausencias vigentes se mantienen.
 
 ## Despliegue (solo backend) y rollback

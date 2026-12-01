@@ -66,10 +66,10 @@ function badge(node) {
     leaderId = '900100';
   }
   const base = await snapshot(PORTS.fix, tokens.fix, leaderId);
-  members = [...base.values()].filter((n) => n.nodeKind !== 'vacancy' && String(n.id) !== String(leaderId)).slice(0, 12).map((n) => String(n.id));
-  if (members.length < 12) throw new Error(`solo ${members.length} personas bajo ${leaderId}`);
+  members = [...base.values()].filter((n) => n.nodeKind !== 'vacancy' && String(n.id) !== String(leaderId)).slice(0, 18).map((n) => String(n.id));
+  if (members.length < 18) throw new Error(`solo ${members.length} personas bajo ${leaderId}`);
 
-  const [A, B, C, D, E, F, G, H, I, J, K, L] = members;
+  const [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R] = members;
   const T = { INCAP: 26, LIC: 23, PERM: 24, PREM: 6, OTRO: 27 };
   const ins = async (person, type, status, start, end, label) => {
     const { rows: [r] } = await db.query(
@@ -98,6 +98,20 @@ function badge(node) {
   ids.K = await ins(K, T.INCAP, 'TAKEN', d(-20), null, 'incapacidad indeterminada sin posterior');
   await ins(L, T.INCAP, 'APPROVED', d(-15), null, 'incapacidad indeterminada + cita de otro tipo');
   await ins(L, T.PERM, 'TAKEN', d(-3), d(-3), 'permiso de otro tipo posterior');
+  // Cierre inferido (regla provisional): solo una posterior APPROVED/TAKEN ya iniciada cierra la abierta.
+  ids.M = await ins(M, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posterior pendiente');
+  await ins(M, T.INCAP, 'PENDING', d(-2), d(3), 'posterior pendiente ya iniciada');
+  ids.N = await ins(N, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posterior futura');
+  await ins(N, T.INCAP, 'APPROVED', d(5), d(8), 'posterior aprobada futura');
+  ids.O = await ins(O, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posteriores cancelada y rechazada');
+  await ins(O, T.INCAP, 'CANCELLED', d(-3), d(-1), 'posterior cancelada');
+  await ins(O, T.INCAP, 'REJECTED', d(-2), d(-2), 'posterior rechazada');
+  ids.P = await ins(P, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posterior aprobada ya iniciada');
+  await ins(P, T.INCAP, 'APPROVED', d(-3), d(-1), 'posterior aprobada iniciada');
+  ids.Q = await ins(Q, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posterior tomada vigente');
+  await ins(Q, T.INCAP, 'TAKEN', d(-1), d(2), 'posterior tomada vigente');
+  ids.R = await ins(R, T.INCAP, 'TAKEN', d(-10), null, 'abierta + posterior no tomada');
+  await ins(R, T.INCAP, 'NOT_TAKEN', d(-2), d(-1), 'posterior no tomada');
 
   const expected1 = { A: true, B: false, C: true, D: false, E: true, F: false, G: false, H: true, I: false, J: true, K: true, L: true };
   const people = { A, B, C, D, E, F, G, H, I, J, K, L };
@@ -132,6 +146,33 @@ function badge(node) {
     const cur = hist.items.filter((x) => x.isCurrent).length;
     if (cur !== 0) fails++;
     console.log(`${cur === 0 ? 'OK ' : 'FALLA'} I ficha: ${hist.items.length} novedades, ${cur} marcadas «vigente» (esperado 0)`);
+
+    // La incapacidad ABIERTA de cada persona: ¿sigue vigente? (árbol: id del evento entre vigentes; ficha: isCurrent)
+    const abiertas = [
+      ['M', M, ids.M, true, 'posterior PENDIENTE ya iniciada no cierra'],
+      ['N', N, ids.N, true, 'posterior APROBADA FUTURA no cierra antes de tiempo'],
+      ['O', O, ids.O, true, 'posteriores CANCELADA y RECHAZADA no cierran'],
+      ['P', P, ids.P, false, 'posterior APROBADA ya iniciada sí cierra'],
+      ['Q', Q, ids.Q, false, 'posterior TOMADA ya iniciada sí cierra (se ve la nueva)'],
+      ['R', R, ids.R, true, 'posterior NO TOMADA no cierra'],
+    ];
+    for (const [key, person, eventId, expectedOpen, desc] of abiertas) {
+      const h = await api(PORTS.fix, `/org-chart/person/${person}/workforce-events`, tokens.fix);
+      const item = h.items.find((x) => x.id === eventId);
+      const node = snaps.fix.get(person);
+      const okItem = item?.isCurrent === expectedOpen;
+      if (!okItem) fails++;
+      console.log(`${okItem ? 'OK ' : 'FALLA'} ${key} ${desc.padEnd(58)} abierta vigente=${item?.isCurrent} (esperado ${expectedOpen}) | tarjeta: ${badge(node)} | desplegado: ${badge(snaps.desplegado.get(person))}`);
+    }
+    // N: la futura no debe aparecer todavía; la abierta sí. En el árbol, N muestra solo 1 vigente.
+    const nNode = snaps.fix.get(N);
+    const okN = nNode?.current_workforce_event_count === 1 && nNode?.current_workforce_event?.id === ids.N;
+    if (!okN) fails++;
+    console.log(`${okN ? 'OK ' : 'FALLA'} N tarjeta muestra la abierta (count=${nNode?.current_workforce_event_count})`);
+    // P: la abierta cerrada y la posterior ya terminó → sin tarjeta
+    const okP = !snaps.fix.get(P)?.current_workforce_event;
+    if (!okP) fails++;
+    console.log(`${okP ? 'OK ' : 'FALLA'} P sin indicador (abierta cerrada por posterior aprobada ya terminada)`);
   });
 
   // Fase B — cambios hechos "en Orbit" (escrituras directas en la base QA)

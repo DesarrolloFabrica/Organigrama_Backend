@@ -49,9 +49,10 @@ export function todayDateOnly(now: Date = new Date()): string {
  * - sin inicio ni fin → vigente (regla original; hoy no hay filas así);
  * - sin inicio → abierta hacia atrás;
  * - con inicio y sin fin → abierta, salvo que Orbit registre después otra
- *   novedad del mismo tipo para la persona: entonces termina el día anterior
- *   al inicio de esa siguiente (p. ej. una incapacidad que se reemplaza por
- *   la siguiente incapacidad con fechas).
+ *   novedad del mismo tipo para la persona, APPROVED o TAKEN: entonces termina
+ *   el día anterior al inicio de esa siguiente (p. ej. una incapacidad que se
+ *   reemplaza por la siguiente incapacidad con fechas). Este cierre inferido
+ *   es una REGLA PROVISIONAL de Organigrama, no una regla oficial de Orbit.
  */
 export function isWorkforceEventCurrent(
   event: WorkforceEventSchedule,
