@@ -7,6 +7,7 @@ import type { OrgViewerContext } from '../org-viewer-context';
 import {
   isWorkforceEventCurrent,
   toDateOnly,
+  todayDateOnly,
 } from './workforce-event.current';
 import type {
   OrgNodeWorkforceEventDto,
@@ -159,6 +160,9 @@ export class OrgChartWorkforceEventsService {
     if (this.schemaUnavailable) return result;
 
     try {
+      // Misma regla que `isWorkforceEventCurrent`: "hoy" en America/Bogota
+      // (la sesión de la BD está en UTC) y fin nulo = novedad de un día.
+      const today = todayDateOnly();
       const rows = await this.dataSource.query<CurrentEventRow[]>(
         `SELECT
            e.id::text AS id,
@@ -175,12 +179,12 @@ export class OrgChartWorkforceEventsService {
            AND (
              (e.start_date IS NULL AND e.end_date IS NULL)
              OR (
-               CURRENT_DATE >= COALESCE(e.start_date, CURRENT_DATE)
-               AND CURRENT_DATE <= COALESCE(e.end_date, CURRENT_DATE)
+               $2::date >= COALESCE(e.start_date, $2::date)
+               AND $2::date <= COALESCE(e.end_date, e.start_date, $2::date)
              )
            )
          ORDER BY e.person_id ASC, e.created_at DESC`,
-        [ids],
+        [ids, today],
       );
 
       const grouped = new Map<string, CurrentEventRow[]>();

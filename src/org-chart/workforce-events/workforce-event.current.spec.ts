@@ -78,24 +78,85 @@ describe('isWorkforceEventCurrent', () => {
     ).toBe(false);
   });
 
-  it('extremos nulos quedan abiertos', () => {
+  it('sin inicio queda abierta hacia atrás', () => {
     expect(
       isWorkforceEventCurrent(
         { status: 'NOT_TAKEN', startDate: null, endDate: '2026-08-30' },
         today,
       ),
     ).toBe(true);
+  });
+
+  it('con inicio y sin fin es una novedad de un solo día (fin = inicio)', () => {
+    // Caso real: INCAPACIDAD TAKEN desde 2026-09-10 sin fecha fin seguía
+    // mostrándose vigente meses después.
     expect(
       isWorkforceEventCurrent(
-        { status: 'PENDING', startDate: '2026-08-01', endDate: null },
+        { status: 'TAKEN', startDate: '2026-08-01', endDate: null },
+        today,
+      ),
+    ).toBe(false);
+    expect(
+      isWorkforceEventCurrent(
+        { status: 'PENDING', startDate: '2026-08-19', endDate: null },
         today,
       ),
     ).toBe(true);
+    expect(
+      isWorkforceEventCurrent(
+        { status: 'APPROVED', startDate: '2026-08-20', endDate: null },
+        today,
+      ),
+    ).toBe(false);
+  });
+
+  describe('escenarios de presencia', () => {
+    const at = (
+      status: string,
+      startDate: string | null,
+      endDate: string | null,
+    ) => isWorkforceEventCurrent({ status, startDate, endDate }, today);
+
+    it('incapacidad vigente', () => {
+      expect(at('APPROVED', '2026-08-10', '2026-08-25')).toBe(true);
+    });
+    it('incapacidad que terminó ayer', () => {
+      expect(at('TAKEN', '2026-08-10', '2026-08-18')).toBe(false);
+    });
+    it('incapacidad que termina hoy', () => {
+      expect(at('APPROVED', '2026-08-10', '2026-08-19')).toBe(true);
+    });
+    it('vacaciones futuras', () => {
+      expect(at('APPROVED', '2026-09-01', '2026-09-15')).toBe(false);
+    });
+    it('vacaciones vigentes', () => {
+      expect(at('APPROVED', '2026-08-15', '2026-08-29')).toBe(true);
+    });
+    it('permiso cancelado', () => {
+      expect(at('CANCELLED', '2026-08-19', '2026-08-19')).toBe(false);
+    });
   });
 });
 
 describe('todayDateOnly', () => {
-  it('formatea la fecha local YYYY-MM-DD', () => {
-    expect(todayDateOnly(new Date(2026, 7, 19, 23, 15))).toBe('2026-08-19');
+  it('usa la fecha de America/Bogota (UTC-5), no la del proceso', () => {
+    // 2026-08-20 03:15 UTC = 2026-08-19 22:15 en Bogotá
+    expect(todayDateOnly(new Date('2026-08-20T03:15:00.000Z'))).toBe(
+      '2026-08-19',
+    );
+    // 2026-08-20 05:00 UTC = 2026-08-20 00:00 en Bogotá
+    expect(todayDateOnly(new Date('2026-08-20T05:00:00.000Z'))).toBe(
+      '2026-08-20',
+    );
+  });
+
+  it('una novedad que termina hoy sigue vigente a las 21:00 de Colombia', () => {
+    const lateEvening = new Date('2026-08-20T02:00:00.000Z'); // 19-ago 21:00 COT
+    expect(
+      isWorkforceEventCurrent(
+        { status: 'APPROVED', startDate: '2026-08-10', endDate: '2026-08-19' },
+        todayDateOnly(lateEvening),
+      ),
+    ).toBe(true);
   });
 });

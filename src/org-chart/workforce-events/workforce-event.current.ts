@@ -21,17 +21,35 @@ export function toDateOnly(value: string | Date | null | undefined): string | nu
   return `${year}-${month}-${day}`;
 }
 
+/** Zona horaria de negocio: el "hoy" de las novedades es el de Colombia. */
+export const WORKFORCE_EVENT_TIME_ZONE = 'America/Bogota';
+
+const BOGOTA_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: WORKFORCE_EVENT_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Fecha de hoy (`YYYY-MM-DD`) en America/Bogota, sin depender de la zona del
+ * proceso (Cloud Run corre en UTC: de 19:00 a 23:59 en Colombia ya sería mañana).
+ */
 export function todayDateOnly(now: Date = new Date()): string {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return BOGOTA_DATE_FORMAT.format(now);
 }
 
 /**
  * Una novedad está vigente para el organigrama cuando:
  * - el estado no es REJECTED / CANCELLED
- * - y cubre `today` (sin fechas = abierta; un extremo nulo se trata como abierto)
+ * - y `today` cae entre inicio y fin, ambos inclusive.
+ *
+ * Fechas faltantes:
+ * - sin inicio ni fin → vigente (sin cambios respecto a la regla anterior);
+ * - sin inicio → abierta hacia atrás;
+ * - con inicio y sin fin → novedad de un solo día (fin = inicio). Orbit siempre
+ *   guarda el fin (en los de un día, fin = inicio); un fin nulo no puede dejar
+ *   la novedad vigente para siempre.
  */
 export function isWorkforceEventCurrent(
   event: WorkforceEventSchedule,
@@ -42,7 +60,7 @@ export function isWorkforceEventCurrent(
   }
 
   const start = event.startDate;
-  const end = event.endDate;
+  const end = event.endDate ?? start;
 
   if (!start && !end) {
     return true;

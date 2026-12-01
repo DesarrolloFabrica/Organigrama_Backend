@@ -155,6 +155,24 @@ describe('OrgChartWorkforceEventsService', () => {
     expect(attached.current_workforce_event_count).toBe(1);
     expect(attached.children[0]?.current_workforce_event).toBeNull();
   });
+
+  it('consulta vigentes con el "hoy" de Bogotá y fin nulo = inicio', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-02T01:30:00.000Z') }); // 1-dic 20:30 COT
+    try {
+      dataSource.query.mockResolvedValue([]);
+      await service.getCurrentByPersonIds(['10', '11']);
+
+      const [sql, params] = dataSource.query.mock.calls[0] as [
+        string,
+        unknown[],
+      ];
+      expect(params).toEqual([['10', '11'], '2026-12-01']);
+      expect(sql).not.toMatch(/CURRENT_DATE/);
+      expect(sql).toMatch(/COALESCE\(e\.end_date, e\.start_date, \$2::date\)/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('isMissingWorkforceEventsSchema', () => {
