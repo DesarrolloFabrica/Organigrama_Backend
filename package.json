@@ -18,6 +18,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:release-assets": "node --test test/release-assets/verify-profile-photos.test.cjs",
+    "verify:profile-photos": "node release-assets/verify-profile-photos.cjs --mode required --dir public/profile-photos",
     "seed": "npm run build && node dist/database/run-seed.js",
     "org:grant-admin": "npm run build && node dist/database/scripts/grant-admin.js",
     "org:grant-contact-read-all": "npm run build && node dist/database/scripts/grant-contact-read-all.js",

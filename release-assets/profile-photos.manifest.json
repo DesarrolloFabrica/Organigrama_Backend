@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "description": "Inventario de fotografías manuales de perfil. Solo referencias e integridad: las imágenes NO se versionan (son de personas reales). Ver docs/FOTOS-MANUALES.md.",
+  "storage": {
+    "bucket": "it-fab-contenido-edu-5-organigrama-release-assets",
+    "prefix": "profile-photos/"
+  },
+  "photos": [
+    {
+      "personId": "601",
+      "file": "601.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/601.webp#1796151738976133",
+      "sha256": "e3d9dd8aabdefc238b088d0c4d4b81935d39fba3e97f463d102cb280c3b3592a"
+    },
+    {
+      "personId": "1080",
+      "file": "1080.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1080.webp#1796151748504757",
+      "sha256": "b4e6681b6e1775400ea94a4c03d40e3fd3b2c525d6c7b67336849e0323b14f44"
+    },
+    {
+      "personId": "1118",
+      "file": "1118.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1118.webp#1796151757797273",
+      "sha256": "14b7ea23a6786c3fdb6173bb56cbfe02df95fe4d6df3f9f87fd5371c5eed8c7a"
+    },
+    {
+      "personId": "1129",
+      "file": "1129.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1129.webp#1796151766176374",
+      "sha256": "663f48639875c8177ea1857ae2d6b338152b212b7a2f88b605db21e4adb511ea"
+    },
+    {
+      "personId": "1141",
+      "file": "1141.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1141.webp#1796151776246483",
+      "sha256": "071f8d4b4b6c80424d696b59aee62cffa29d6e1863e1cb20972f49a7e6d83544"
+    },
+    {
+      "personId": "1154",
+      "file": "1154.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1154.webp#1796151786137873",
+      "sha256": "835a8fa85b5293664264b38c6255466bec34808054902502f68067dd287065d7"
+    }
+  ]
+}

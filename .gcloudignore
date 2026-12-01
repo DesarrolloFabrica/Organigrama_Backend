@@ -1,5 +1,7 @@
-# Cloud Build upload ignore. Profile photos are untracked on purpose
-# (not in git) but MUST be baked into the Cloud Run image.
+# Cloud Build upload ignore.
+# Las fotografías manuales (fuera de Git) NO viajan con el código: el único
+# procedimiento de producción (cloudbuild.production.yaml) las descarga del
+# bucket privado y las verifica por SHA256. Ver docs/FOTOS-MANUALES.md.
 .git
 .gitignore
 .gcloudignore
@@ -29,7 +31,6 @@ npm-debug.log*
 docker-compose*.yml
 *.md
 
-# Always include local profile photos in the image context.
-!public/
-!public/profile-photos/
-!public/profile-photos/**
+# Nunca subir fotos locales: solo el marcador de la carpeta.
+public/profile-photos/*
+!public/profile-photos/.gitkeep

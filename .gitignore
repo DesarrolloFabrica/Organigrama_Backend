@@ -19,9 +19,11 @@ baselines/
 *.dump
 mc1-mde/
 
-# Fotos de perfil locales: se manejan como release assets externos, fuera de Git.
-# Copia verificada por SHA256 en organigrama-release-backup/20260907/release-assets/.
-# No se versionan porque son imagenes de personas reales.
+# Fotos de perfil manuales: release assets externos, fuera de Git, porque son
+# imagenes de personas reales. Fuente persistente: bucket privado
+# gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/.
+# Inventario (id, archivo, objeto, SHA256): release-assets/profile-photos.manifest.json.
+# Ver docs/FOTOS-MANUALES.md.
 public/profile-photos/*
 !public/profile-photos/.gitkeep
 
