@@ -1,5 +1,26 @@
 # Checklist de despliegue a producción (Organigrama Backend)
 
+## 0. Procedimiento obligatorio (desde el 1-dic-2026)
+
+El backend de producción se construye y despliega **solo** así:
+
+```powershell
+# Con el commit ya publicado en GitHub (no main):
+.\scripts\release\desplegar-backend-produccion.ps1 -TrafficTag <tag> -Commit <sha>
+```
+
+- **Qué hace:** ejecuta `cloudbuild.production.yaml`, que descarga las fotografías manuales del bucket privado, las verifica por SHA256, construye la imagen, comprueba el contenedor final y crea una revisión **sin tráfico**.
+- **Construcción sin fotos:** `gcloud run deploy --source` o un `docker build` sin las fotos **fallan**.
+- **Antes de mover tráfico:**
+  - el log de arranque dice `Fotos locales indexadas: 6`;
+  - sin sesión, `/api/org-chart/photos/601` responde 401.
+- Detalle: [FOTOS-MANUALES.md](FOTOS-MANUALES.md).
+
+**Restricciones durante pruebas:**
+- **Pruebas automatizadas:** contra QA.
+- **Producción:** solo lectura puntual; como máximo 2 conexiones por proceso; nunca baterías en paralelo. Cloud SQL admite 25 conexiones.
+- **Al terminar:** cerrar los procesos.
+
 ## 1. Variable obligatoria: legacy desactivado
 
 En Cloud Run (o el runtime productivo), definir:

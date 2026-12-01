@@ -14,6 +14,10 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
   - Backend `main` = `64a720f`, frontend `main` = `a61ef0e`.
   - Las ramas de trabajo **no** descienden de `main`.
 - No hay GitHub Actions ni triggers de Cloud Build: un `push` **no despliega**. Los despliegues son manuales (ver §5 y `docs/DEPLOY_PRODUCCION.md`).
+- **Desde el 1-dic-2026, el backend se despliega solo con `scripts/release/desplegar-backend-produccion.ps1`** (`cloudbuild.production.yaml`).
+  - Ese procedimiento recupera del bucket privado las fotografías manuales y las verifica.
+  - El procedimiento anterior (`git archive` + `gcloud run deploy --source`) las perdía y ahora falla a propósito.
+  - Ver `docs/FOTOS-MANUALES.md`.
 
 ## 2. Frontend
 
@@ -112,11 +116,17 @@ Ramas anteriores conservadas en GitHub, sin cambios:
   gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-16b490d=100 --region=us-central1 --project=it-fab-contenido-edu-5
   ```
 
-- **Procedimiento usado para el backend:**
-  1. `git archive <sha>` a una carpeta limpia (`_integracion\tmp\publicacion-backend-<sha>`).
-  2. `gcloud run deploy organigrama-backend --source <carpeta> --no-traffic --tag=<tag> --revision-suffix=robusto-<sha> --update-labels=commit=<sha>`, sin `--set-env-vars`, para que la revisión herede la configuración.
-  3. Validar: estado `Ready`, configuración idéntica a la revisión anterior, sondas sin sesión (salud 200, exportadores 401, `dev-login` 404) y logs.
+- **Procedimiento del backend (obligatorio desde el 1-dic-2026):**
+  1. Publicar la rama en GitHub.
+  2. `.\scripts\release\desplegar-backend-produccion.ps1 -TrafficTag <tag> -Commit <sha>`. Hace el `git archive`, descarga y verifica las fotos del bucket privado, construye, comprueba el contenedor y despliega sin tráfico con `robusto-<sha7>`, heredando la configuración.
+  3. Validar:
+     - estado `Ready`;
+     - configuración idéntica a la revisión anterior;
+     - log `Fotos locales indexadas: 6`;
+     - sondas sin sesión: salud 200, foto 401, exportadores 401, `dev-login` 404;
+     - logs.
   4. `update-traffic` al 100 %.
+  - El procedimiento anterior (`gcloud run deploy --source`) perdió las fotos manuales del 24-nov al 1-dic y ahora falla a propósito. Ver `docs/FOTOS-MANUALES.md`.
 - **Procedimiento del frontend** (26-nov): `gcloud storage cp` del `git archive` a `gs://…_cloudbuild/source/`, luego `builds submit --region=us-central1`, después `deploy --image`.
 - **`gcloud`:** en Windows, usarlo desde PowerShell. Si pide reautenticarse: `gcloud auth login desarrollofabrica@cun.edu.co`.
 - **Reglas:**
