@@ -54,7 +54,8 @@ if (Test-Path $staging) {
 }
 New-Item -ItemType Directory -Force $staging | Out-Null
 $zip = "$staging.zip"
-git archive --format=zip -o $zip $sha
+# Sin conversión CRLF: Cloud Build ejecuta bash en Linux.
+git -c core.autocrlf=false archive --format=zip -o $zip $sha
 Expand-Archive -Path $zip -DestinationPath $staging
 Remove-Item -Force -Confirm:$false $zip
 

@@ -1,0 +1,6 @@
+# Archivos que se ejecutan en Linux (Cloud Build / contenedor): siempre LF,
+# aunque el equipo de desarrollo use core.autocrlf=true. Ver docs/FOTOS-MANUALES.md.
+cloudbuild.production.yaml text eol=lf
+Dockerfile text eol=lf
+release-assets/** text eol=lf
+*.sh text eol=lf
