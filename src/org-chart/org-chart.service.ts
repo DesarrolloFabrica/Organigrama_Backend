@@ -1219,6 +1219,12 @@ export class OrgChartService {
   ): Promise<{
     byPerson: ReadonlyMap<string, string>;
     byRelation: ReadonlyMap<string, string>;
+    /**
+     * Nombre de cargo (mayúsculas, sin espacios extremos) → id, solo para
+     * nombres ÚNICOS del catálogo ya leído (sin consulta adicional). Permite
+     * a la agrupación funcional del PDF conocer el id del cargo efectivo.
+     */
+    roleIdByName: ReadonlyMap<string, string>;
   }> {
     const { manager } = options;
     // Con manager, consultas en serie: una transacción usa una sola conexión.
@@ -1254,7 +1260,18 @@ export class OrgChartService {
         byRelation.set(relationId, roleName(data.roleIdOverride));
       }
     }
-    return { byPerson, byRelation };
+    const roleIdByName = new Map<string, string>();
+    const repetidos = new Set<string>();
+    for (const [id, role] of roleById) {
+      const clave = String(role?.name ?? '')
+        .trim()
+        .toUpperCase();
+      if (!clave) continue;
+      if (roleIdByName.has(clave)) repetidos.add(clave);
+      else roleIdByName.set(clave, String(id));
+    }
+    repetidos.forEach((clave) => roleIdByName.delete(clave));
+    return { byPerson, byRelation, roleIdByName };
   }
 
   // ─── Private helpers ──────────────────────────────────────────────────────

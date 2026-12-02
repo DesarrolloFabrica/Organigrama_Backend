@@ -675,13 +675,57 @@
 }
 .grupo--funcional .grupo-lomo { background: #fff; border: .3mm solid rgb(var(--e-rgb) / .4); box-shadow: inset 0 1.3mm 0 var(--e-tinta); }
 .grupo--funcional .grupo-lomo span { color: var(--e-tinta); }
-/* Pendiente de clasificación: neutro y con aviso, sin color de función. */
-.grupo--pendiente .grupo-titulo { border-style: dashed; border-color: #b45309; box-shadow: inset 1.3mm 0 0 #b45309; }
+/* Pendiente de clasificación (fase 7.2: aviso discreto): mismo bloque que un
+   grupo funcional; solo el filete y la etiqueta en ámbar. */
+.grupo--pendiente .grupo-titulo { box-shadow: inset 1.3mm 0 0 #d97706; }
 .grupo--pendiente .grupo-kicker { background: #fef3c7; color: #92400e; }
+
+/* ── Subdivisiones VISUALES por cargo (fase 7.2) ─────────────────────────
+   Personas con cargos afines juntas bajo un subtítulo discreto con su número.
+   No son equipos ni niveles: sin emblema, sin fondo propio, mismas tarjetas.
+   El subtítulo reserva 2 líneas para que las tarjetas del bloque queden alineadas. */
+.subgrupo { flex: none; display: flex; flex-direction: column; }
+.subgrupo-cab {
+  margin: 0 0 1.2mm;
+  height: 5.4mm;
+  display: flex;
+  align-items: flex-end;
+  gap: 1.2mm;
+  padding: 0 .3mm .6mm;
+  border-bottom: .35mm solid rgb(var(--e-rgb) / .45);
+}
+.subgrupo-cab span { flex: 1; min-width: 0; font: 650 5.8pt/1.12 var(--f-texto); color: var(--e-tinta); }
+.subgrupo-cab i { flex: none; font: 700 5.4pt/1.12 var(--f-mono); font-style: normal; color: var(--tinta-3); }
+.subgrupo-tarjetas { display: flex; gap: 2mm; }
+
+/* Líder de un equipo con agrupaciones (fase 7.2): su ficha lista lo que dirige;
+   el emblema del aplicativo acompaña su fotografía (identidad del responsable). */
+/* Su bloque se estira al alto de la fila (que lleva subtítulos de subdivisión). */
+.grupo--dirige { display: flex; flex-direction: column; }
+.grupo--dirige > .grupo-tarjetas { flex: 1; }
+.grupo-kicker--lider { background: rgb(255 255 255 / .16); color: #fff; }
+.grupo-titulo--dirige b { margin-top: 2mm; }
+.grupo-dirige {
+  list-style: none;
+  margin: auto 0 0;
+  padding: 1.3mm 0 0;
+  border-top: .25mm solid rgb(255 255 255 / .25);
+  display: flex;
+  flex-direction: column;
+  gap: .8mm;
+  font: 600 5.8pt/1.15 var(--f-texto);
+}
+.grupo-dirige li { display: flex; align-items: baseline; gap: 1mm; }
+.grupo-dirige span { flex: 1; min-width: 0; color: rgb(255 255 255 / .94); }
+.grupo-dirige i { flex: none; font: 700 1em/1 var(--f-mono); font-style: normal; color: rgb(255 255 255 / .7); }
+.grupo-dirige li.pendiente span { color: #fcd9a0; }
+.emblema-lider { position: absolute; z-index: 2; top: -1.2mm; left: calc(50% - var(--fw) / 2 - 1.8mm); }
+.medalla--emblema { --m: 7.6mm; }
+.tema-claro .medalla--emblema { box-shadow: 0 0 0 .45mm var(--e-tinta), 0 0 0 1.1mm #fff; }
 /* Leyenda: los grupos por función cuelgan de su equipo, con una marca en lugar del emblema. */
 .ley-func a { margin-left: 4mm; border-left-width: .6mm; }
 .ley-marca { justify-self: center; width: 2.6mm; height: 2.6mm; border-radius: .6mm; background: var(--e-tinta); opacity: .55; }
-.ley-pendiente .ley-marca { background: #b45309; opacity: 1; }
+.ley-pendiente .ley-marca { background: #d97706; opacity: .85; }
 .cl-func { height: 5mm; border-radius: 1.2mm; background: #fff; border: .3mm solid rgb(var(--c-rgb) / .4); box-shadow: inset 1.3mm 0 0 var(--c-tinta); }
 
 /* ── Anexo «Otras personas del organigrama» (fila del índice) ──────────── */

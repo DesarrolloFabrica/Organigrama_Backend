@@ -139,6 +139,7 @@ El navegador del usuario **nunca** habla con el renderizador. El renderizador no
     - iconos de la lista blanca de la plantilla;
     - sin caracteres de control.
 - **Extensión compatible (fase 7.1):** campo opcional `grupos` en cada equipo, con la agrupación funcional (`docs/EXPORTADOR-PDF.md` §17).
+- **Extensión compatible (fase 7.2):** en cada grupo, campos opcionales `nombreVisible` (denominación corta) y `subgrupos` (subdivisiones visuales por cargo, partición exacta y ordenada de `ids`) (`docs/EXPORTADOR-PDF.md` §18).
   - Cada grupo es `{clave, nombre, tipo: funcional | por-confirmar | por-clasificar, ids}`.
   - El renderizador exige que sea una partición exacta de `miembros`: nadie falta, nadie se repite, nadie ajeno, ningún grupo vacío y ninguna clave repetida.
   - Un renderizador anterior lo ignora y dibuja el equipo como antes.

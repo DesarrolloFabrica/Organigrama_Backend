@@ -67,10 +67,30 @@ export type PdfEquipo = {
 export type PdfGrupoFuncional = {
   /** Clave estable dentro del equipo (p. ej. «agrupador-3», «por-confirmar»). */
   clave: string;
-  /** Nombre visible: el oficial del agrupador o «Por clasificar» / «Clasificación por confirmar». */
+  /** Nombre OFICIAL: el del agrupador en la base (core.school.name) o «Por clasificar» / «Clasificación por confirmar». */
   nombre: string;
+  /**
+   * Denominación visual corta (fase 7.2, pdf-functional-presentation.config.ts).
+   * Solo presentación; ausente = se muestra `nombre`.
+   */
+  nombreVisible?: string;
   tipo: 'funcional' | 'por-confirmar' | 'por-clasificar';
   /** Ids de los miembros del equipo que pertenecen al grupo, en orden de presentación. */
+  ids: string[];
+  /**
+   * Subdivisiones VISUALES por cargo (fase 7.2): partición exacta de `ids`, en
+   * el mismo orden. No son equipos ni niveles ni cuentan en los indicadores.
+   * Ausente = sin subdivisión (grupos pendientes).
+   */
+  subgrupos?: PdfSubgrupoCargo[];
+};
+
+/** Subdivisión visual de un grupo funcional: personas con cargos afines. */
+export type PdfSubgrupoCargo = {
+  /** Clave estable dentro del grupo (p. ej. «fullstack», «cargo-27»). */
+  clave: string;
+  /** Subtítulo visible (configurado o, si el cargo no está configurado, el cargo oficial). */
+  nombre: string;
   ids: string[];
 };
 

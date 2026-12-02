@@ -49,9 +49,14 @@ export type PdfEquipo = {
 };
 export type PdfGrupoFuncional = {
   clave: string;
+  /** Nombre oficial (agrupador de la base). */
   nombre: string;
+  /** Denominación visual corta (fase 7.2); ausente = se muestra `nombre`. */
+  nombreVisible?: string;
   tipo: 'funcional' | 'por-confirmar' | 'por-clasificar';
   ids: string[];
+  /** Subdivisiones VISUALES por cargo (fase 7.2): partición de `ids` en el mismo orden. */
+  subgrupos?: Array<{ clave: string; nombre: string; ids: string[] }>;
 };
 export type PdfCoordinacion = {
   clave: string;
@@ -96,6 +101,7 @@ export const LIMITES_MODELO = {
   coordinaciones: 80,
   profundidadEquipos: 12,
   grupos: 40,
+  subgrupos: 40,
   texto: 2000,
   nombre: 200,
   cargo: 300,
@@ -170,6 +176,28 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
    * Grupos funcionales: deben ser una PARTICIÓN EXACTA de los miembros del
    * equipo (cada miembro en un grupo, nadie repetido, nadie ajeno).
    */
+  /**
+   * Subdivisiones visuales de un grupo (fase 7.2): PARTICIÓN EXACTA de los ids
+   * del grupo y en el MISMO orden (la plantilla las dibuja consecutivas).
+   */
+  const subgrupos = (v: unknown, idsGrupo: string[], r: string) => {
+    const lista = arr(v, r, LIMITES_MODELO.subgrupos);
+    const claves = new Set<string>();
+    const orden: string[] = [];
+    lista.forEach((x, i) => {
+      const sg = obj(x, `${r}[${i}]`);
+      const clave = txt(sg.clave, `${r}[${i}].clave`, 80, CLAVE);
+      if (claves.has(clave)) throw new ErrorContrato(`${r}[${i}].clave`, 'clave repetida');
+      claves.add(clave);
+      txt(sg.nombre, `${r}[${i}].nombre`, LIMITES_MODELO.corto);
+      const ids = arr(sg.ids, `${r}[${i}].ids`, LIMITES_MODELO.personas);
+      if (!ids.length) throw new ErrorContrato(`${r}[${i}].ids`, 'subdivisión vacía');
+      ids.forEach((id, j) => orden.push(txt(id, `${r}[${i}].ids[${j}]`, 15, ID)));
+    });
+    if (orden.length !== idsGrupo.length || orden.some((id, k) => id !== idsGrupo[k])) {
+      throw new ErrorContrato(r, 'las subdivisiones no son una partición ordenada del grupo');
+    }
+  };
   const grupos = (v: unknown, miembros: Array<{ id: string }>, r: string) => {
     const lista = arr(v, r, LIMITES_MODELO.grupos);
     const esperados = new Set(miembros.map((m) => m.id));
@@ -181,6 +209,7 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
       if (claves.has(clave)) throw new ErrorContrato(`${r}[${i}].clave`, 'clave repetida');
       claves.add(clave);
       txt(g.nombre, `${r}[${i}].nombre`, LIMITES_MODELO.corto * 2);
+      if (g.nombreVisible !== undefined) txt(g.nombreVisible, `${r}[${i}].nombreVisible`, LIMITES_MODELO.corto);
       if (!TIPOS_GRUPO.has(g.tipo as string)) throw new ErrorContrato(`${r}[${i}].tipo`, 'tipo no admitido');
       const ids = arr(g.ids, `${r}[${i}].ids`, LIMITES_MODELO.personas);
       if (!ids.length) throw new ErrorContrato(`${r}[${i}].ids`, 'grupo vacío');
@@ -190,6 +219,7 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
         if (vistos.has(s)) throw new ErrorContrato(`${r}[${i}].ids[${j}]`, 'persona repetida en grupos');
         vistos.add(s);
       });
+      if (g.subgrupos !== undefined) subgrupos(g.subgrupos, ids as string[], `${r}[${i}].subgrupos`);
     });
     if (vistos.size !== esperados.size) throw new ErrorContrato(r, 'los grupos no incluyen a todos los miembros');
   };

@@ -151,6 +151,12 @@ describe('OrgChartService.getRoleNameOverridesForVersion', () => {
 
     expect([...result.byPerson]).toEqual([['10', 'COORDINADOR']]);
     expect([...result.byRelation]).toEqual([['500', 'LIDER SINTÉTICO']]);
+    // Catálogo nombre → id del mismo catálogo leído (sin consulta extra).
+    expect([...result.roleIdByName]).toEqual([
+      ['ANALISTA', '1'],
+      ['COORDINADOR', '2'],
+      ['LIDER SINTÉTICO', '3'],
+    ]);
     // Nada por los repositorios inyectados (los de las cachés del mapa).
     expect(injected.personOverrides.find).not.toHaveBeenCalled();
     expect(injected.relationOverrides.find).not.toHaveBeenCalled();

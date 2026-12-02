@@ -39,12 +39,9 @@ export type PdfAgrupadorFuncional = {
    * clasificar a quien no tiene agrupador y para detectar contradicciones.
    */
   cargos: readonly string[];
-  /**
-   * Nombre visible opcional. Vacío = el nombre oficial del agrupador en la
-   * base (en tipo título). Solo debe llenarse con una denominación aprobada.
-   */
-  nombreAprobado?: string;
 };
+// Las denominaciones visuales cortas y las subdivisiones por cargo están en
+// pdf-functional-presentation.config.ts (fase 7.2): solo presentación.
 
 export type PdfConfiguracionFuncional = {
   /** Agrupadores en el orden en que se presentan dentro de cada equipo. */

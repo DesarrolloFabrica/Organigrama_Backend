@@ -640,7 +640,7 @@ En cambio, la base de datos **sí tiene una agrupación funcional explícita.** 
 - **Sin ids ni nombres de personas.** Una persona nueva en un agrupador o cargo conocido se clasifica sola.
 - **Nombres visibles:** los oficiales de la base, en tipo título.
   - Una lista ortográfica explícita (`PDF_ORTOGRAFIA_AGRUPADORES`) restituye las tildes que la base no guarda, sin cambiar ninguna denominación.
-  - `nombreAprobado` permite fijar una denominación aprobada sin tocar el renderizador.
+  - Las denominaciones visuales cortas se configuran aparte desde la fase 7.2 (§18).
 - **Cuándo se aplica:** solo en las coordinaciones configuradas (hoy, Fábrica), y solo a equipos con 2 o más grupos y al menos una función reconocida. Un equipo de una sola función se presenta como antes.
 - **Nombre del equipo agrupado:** al dejar de ser una sola función, el equipo se llama «Equipo de &lt;nombre&gt;», el mismo formato de la regla 8. Conserva el icono del aplicativo.
 - **Contrato con el renderizador:** `organigrama-pdf/1` admite el campo opcional `grupos` (extensión compatible). El renderizador exige una partición exacta: nadie falta, nadie se repite, nadie ajeno y ningún grupo vacío.
@@ -707,7 +707,127 @@ Subdividir los agrupadores oficiales por cargo es una alternativa que requiere d
    - ¿Qué función desempeña? Se corrige en la base, en el agrupador o en el cargo, no en el código.
 2. **Granularidad:** agrupadores oficiales (implementado) o subdivisión por cargo según la propuesta inicial. La segunda requiere aprobar las denominaciones nuevas.
 3. **Denominaciones visibles.**
-   - Nombres oficiales largos («… (Editores y Presentadoras)», «… (Analistas)») o una denominación aprobada (`nombreAprobado`).
+   - Nombres oficiales largos («… (Editores y Presentadoras)», «… (Analistas)») o una denominación visual corta. **Resuelto en la fase 7.2 (§18).**
    - Tildes restituidas por la lista ortográfica.
 4. **Nombre del equipo:** «Equipo de Johan» y «Equipo de Sara». Sus iconos siguen siendo los del aplicativo (Desarrollo y GIF).
 5. **Mapa del frontend:** los emblemas por persona (§17.4).
+
+## 18. Fase 7.2 (2-dic-2026): refinamiento visual de las agrupaciones de Fábrica
+
+Implementada solo en local, con la copia protegida de datos reales.
+
+### 18.1 Qué se conserva
+
+La clasificación de la fase 7.1 no cambia (§17.2):
+
+- agrupador oficial `core.school`, luego id de cargo, luego «por confirmar» o «por clasificar»;
+- detección de contradicciones;
+- tratamiento de cargos nuevos;
+- jerarquía intacta y ninguna regla por nombre o id de persona.
+
+Con los datos reales, los grupos y sus integrantes son exactamente los de la fase 7.1.
+
+### 18.2 Denominaciones visuales (`pdf-functional-presentation.config.ts`)
+
+Solo presentación, por id de agrupador. El nombre oficial sigue en el modelo (`PdfGrupoFuncional.nombre`) y la denominación corta viaja aparte (`nombreVisible`):
+
+| Agrupador (`core.school.id`) | Nombre oficial (modelo) | Denominación visual |
+|---|---|---|
+| 1 | Desarrollo | Desarrollo |
+| 4 | Producción Audiovisual de Contenido (Editores y Presentadoras) | Producción Audiovisual |
+| 3 | Diseñadores de Contenido (Analistas) | Diseño de Contenido |
+| 2 | Creación de Contenidos Académicos | Contenidos Académicos |
+| — | Clasificación por confirmar | Clasificación por confirmar |
+
+### 18.3 Subdivisiones visuales por cargo
+
+- **Qué son.** Dentro de cada agrupación oficial, las personas con cargos afines aparecen juntas bajo un subtítulo discreto con su número de personas. Ejemplo: «Desarrollo fullstack · 2».
+- **Fuente.** El id del cargo (`core.role.id`), configurado por subdivisión.
+- **Cargo no configurado.** Un cargo que no está en ninguna subdivisión (p. ej. uno nuevo) forma la suya con su **nombre oficial**, después de las configuradas. No requiere cambiar el código y no inventa etiquetas.
+- **Qué no son.** No son equipos, niveles ni unidades oficiales:
+  - no tienen líder ni emblema;
+  - no cuentan en los indicadores («Equipos con líder» sigue en 2);
+  - no cambian la jerarquía.
+- **Grupos pendientes.** «Clasificación por confirmar» y «Por clasificar» no se subdividen; cada tarjeta muestra su cargo oficial.
+- **Cargo efectivo.** La subdivisión usa el id del cargo que muestra la tarjeta, función `idCargoEfectivo` del exportador:
+  - sin override, el id base;
+  - con override de cargo (los overrides se resuelven por nombre), el id del catálogo con ese nombre, solo si el nombre es único en `core.role`.
+  - El catálogo nombre → id lo entrega `getRoleNameOverridesForVersion`, del catálogo que ya leía: sin consultas nuevas, sin cambios para el Excel ni el HTML.
+  - Sin esto, la persona con override «DESARROLLADOR QA AUTOMATIZACIONES» habría quedado fuera de «Desarrollo QA y automatizaciones».
+
+| Agrupación | Subdivisión | Ids de cargo |
+|---|---|---|
+| Desarrollo | Desarrollo fullstack | 1 |
+| | Desarrollo de inteligencia artificial | 46 |
+| | Desarrollo QA y automatizaciones | 214, 45 |
+| Producción Audiovisual | Edición de video | 217 |
+| | Realización audiovisual | 76 |
+| | Presentación de contenido | 27, 73 |
+| Diseño de Contenido | Analistas de diseño | 17 |
+| | Diseñadores UX/UI | 44 |
+| Contenidos Académicos | Perfiles GIF | 69, 71, 72, 74, 215 |
+
+### 18.4 Diseño
+
+- **Subtítulo de subdivisión.**
+  - Texto pequeño del color del equipo, con su número de personas y un filete inferior.
+  - Las tarjetas de la subdivisión van seguidas debajo.
+  - Reserva 2 líneas para que las tarjetas de un bloque queden alineadas.
+  - Si una subdivisión continúa en la fila siguiente, el subtítulo se repite.
+  - Mismas tarjetas, fotografías y estilos; sin iconos nuevos.
+- **Responsables con agrupaciones** («Equipo de Johan», «Equipo de Sara»: identificaciones descriptivas, no denominaciones oficiales).
+  - La ficha del equipo ya no lleva el emblema.
+  - La ficha muestra «Agrupaciones funcionales» y la lista de lo que dirige el responsable, con el número de personas de cada grupo.
+  - El emblema del aplicativo (Desarrollo y GIF) se conserva **sobre la fotografía del responsable**, como su identidad, y no identifica a los grupos.
+  - El bloque del líder se estira al alto de su fila.
+- **Caso por confirmar:** aviso discreto.
+  - Mismo bloque que un grupo funcional, con filete y etiqueta «Pendiente» en ámbar.
+  - Sin trazo discontinuo ni fondo de alerta.
+- **Leyenda lateral:** las denominaciones cortas.
+- **Contrato `organigrama-pdf/1`:** campos opcionales `nombreVisible` y `subgrupos` (extensión compatible). El renderizador exige que las subdivisiones sean una partición exacta y ordenada de los ids de su grupo.
+
+### 18.5 Resultado con datos reales (versión 4)
+
+**Equipo de Johan** (12 personas: el líder y 11):
+
+| Agrupación | Personas | Subdivisión | Personas | Cargos oficiales |
+|---|---|---|---|---|
+| Desarrollo | 5 | Desarrollo fullstack | 2 | Desarrollador fullstack ×2 |
+| | | Desarrollo de inteligencia artificial | 1 | Desarrollador IA |
+| | | Desarrollo QA y automatizaciones | 2 | Desarrollador QA automatizacion, Desarrollador QA automatizaciones |
+| Producción Audiovisual | 6 | Edición de video | 3 | Editor de videos ×3 |
+| | | Realización audiovisual | 2 | Realizador audiovisual ×2 |
+| | | Presentación de contenido | 1 | Presentador de contenido |
+
+**Equipo de Sara** (28 personas: la líder y 27):
+
+| Agrupación | Personas | Subdivisión | Personas | Cargos oficiales |
+|---|---|---|---|---|
+| Diseño de Contenido | 21 | Analistas de diseño | 18 | Analista de diseño ×18 |
+| | | Diseñadores UX/UI | 3 | Diseñador UX/UI ×3 |
+| Contenidos Académicos | 5 | Perfiles GIF | 5 | GIF humanidades y transversales, matemáticas, multimedia, negocios y administración, publicidad |
+| Clasificación por confirmar | 1 | — | — | Analista de diseño |
+
+**Validaciones del documento:**
+
+- 196 personas; las mismas 41 en Fábrica.
+- Indicadores sin cambios: 41, 2 equipos con líder, 0 equipo directo, 3 niveles.
+- Líderes conservados.
+- Partición exacta: 11/11 y 27/27, 0 duplicados.
+- 17 páginas (Fábrica, 3) y 5,42 MB.
+- 0 avisos de maquetación y 0 peticiones bloqueadas.
+- Fotografías iguales a la fase 7.1: 205 JPEG de 720 px, 2,48 MB.
+- 52 enlaces internos y 52 destinos.
+- Las demás secciones tienen el DOM maquetado idéntico al de la fase 7.1.
+- Pruebas:
+  - backend: 1.757 pruebas OK; fallan las mismas 17 de MC1 de §13;
+  - renderizador: 48/48;
+  - HTTP con regresión de Excel y HTML: 14/14;
+  - textos extremos: OK;
+  - documento sintético: 19 páginas, 0 avisos.
+
+### 18.6 Inconsistencia de datos pendiente (no se corrige aquí)
+
+- **Caso.** Una persona del equipo de la líder de Contenidos Académicos tiene el cargo «ANALISTA DE DISEÑO» (que corresponde a «Diseñadores de contenido») y el agrupador «PRODUCCION AUDIOVISUAL DE CONTENIDO…».
+- **En el documento.** Sigue en «Clasificación por confirmar», sin cambios en su cargo, su agrupador ni sus relaciones.
+- **Resolución.** Cuando se confirme institucionalmente su función, se corrige **en la fuente de datos**: su agrupador `core.school` o su cargo. El PDF la clasificará solo, sin cambiar el código.

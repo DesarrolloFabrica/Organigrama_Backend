@@ -63,9 +63,15 @@ test('grupos funcionales: partición exacta de los miembros (fase 7.1)', () => {
     cambiar(m.coordinaciones[0].equipos[0].grupos!);
     assert.throws(() => valida(m), (e: unknown) => e instanceof ErrorContrato && motivo.test(e.message));
   };
-  falla((g) => g[0].ids.pop(), /no incluyen a todos/);
+  falla((g) => (delete g[0].subgrupos, g[0].ids.pop()), /no incluyen a todos/);
   falla((g) => g[1].ids.push('11'), /repetida/);
   falla((g) => g[0].ids.push('99'), /no es miembro/);
+  // Subdivisiones visuales (fase 7.2): partición ordenada de los ids del grupo.
+  falla((g) => g[0].subgrupos!.pop(), /partición ordenada/);
+  falla((g) => g[0].subgrupos!.reverse(), /partición ordenada/);
+  falla((g) => (g[0].subgrupos![1].ids = []), /subdivisión vacía/);
+  falla((g) => (g[1].subgrupos![1].clave = 'edicion'), /clave repetida/);
+  falla((g) => (g[0].nombreVisible = 'x'.repeat(500)), /más de/);
   falla((g) => (g[2].ids = []), /grupo vacío/);
   falla((g) => ((g[0] as { tipo: string }).tipo = 'jerarquico'), /tipo no admitido/);
   falla((g) => (g[1].clave = 'agrupador-1'), /clave repetida/);

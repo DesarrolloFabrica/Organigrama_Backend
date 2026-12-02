@@ -74,8 +74,11 @@
   /** Tarjeta de persona: foto + nombre + cargo. `lider` añade la insignia. */
   function tarjeta(persona, opciones) {
     const o = opciones || {};
+    // Emblema del aplicativo junto a la foto del líder (fase 7.2): identifica a
+    // la PERSONA responsable, no a las funciones de su equipo.
+    const emblema = o.emblema ? `<span class="emblema-lider" title="${esc(o.emblemaNombre || '')}">${medalla(o.emblema, 'medalla--emblema', o.emblemaNombre)}</span>` : '';
     return `<figure class="tarjeta${o.lider ? ' tarjeta--lider' : ''}">
-      ${foto(persona, o.forma || 'cuadro')}
+      ${foto(persona, o.forma || 'cuadro')}${emblema}
       ${o.lider ? '<span class="insignia">Líder</span>' : o.insignia ? `<span class="insignia">${esc(o.insignia)}</span>` : ''}
       <figcaption><b class="t-nombre">${esc(persona.nombre)}</b><span class="t-cargo">${esc(P.tipoOracion(persona.cargo))}</span></figcaption>
     </figure>`;
@@ -279,6 +282,17 @@
     raiz.querySelectorAll('.equipos-leyenda span').forEach((s) => limitarLineas(s, 2, 6, 0.2));
     // Lomo vertical: en 1 o 2 columnas; si aún no cabe a lo alto, letra menor (mín. 4,4 pt).
     raiz.querySelectorAll('.grupo-lomo span').forEach((s) => encoger(s, 4.4, 0.2, 'alto'));
+    // Subtítulos de subdivisión (fase 7.2): hasta 2 líneas; si no, letra menor (mín. 5 pt).
+    raiz.querySelectorAll('.subgrupo-cab span').forEach((s) => limitarLineas(s, 2, 5, 0.2));
+    // Agrupaciones que dirige un líder: si no caben en su ficha, letra menor (mín. 5 pt).
+    raiz.querySelectorAll('.grupo-dirige').forEach((ul) => {
+      const ficha = ul.closest('.grupo-titulo');
+      let tam = pt(ul);
+      while (ficha.scrollHeight > ficha.clientHeight + 1 && tam > 5) {
+        tam = Math.max(5, tam - 0.2);
+        ul.style.fontSize = `${tam}pt`;
+      }
+    });
     // Descripción de la banda: hasta 3 líneas; si no, letra menor (mín. 7,6 pt).
     raiz.querySelectorAll('.banda-titulo .descripcion').forEach((d) => limitarLineas(d, 3, 7.6, 0.2));
     // Una línea: subtítulos del índice y pie (mín. 5 pt).
@@ -325,7 +339,7 @@
     paginas.forEach((pg, i) => {
       const pie = pg.querySelector('.pie');
       const rp = pie && pie.getBoundingClientRect();
-      pg.querySelectorAll('.t-nombre, .t-cargo, .equipos-leyenda span, .grupo-lomo span, .grupo-titulo b, .descripcion, .fila-texto b, .fila-texto small, .pie > span, .rel-lista small, .cargo, .cargos span, h1, h2').forEach((el) => {
+      pg.querySelectorAll('.t-nombre, .t-cargo, .equipos-leyenda span, .grupo-lomo span, .grupo-titulo b, .grupo-dirige span, .subgrupo-cab span, .descripcion, .fila-texto b, .fila-texto small, .pie > span, .rel-lista small, .cargo, .cargos span, h1, h2').forEach((el) => {
         if (!el.textContent.trim()) return;
         const r = el.getBoundingClientRect();
         if (!r.width && !r.height) return;
@@ -722,22 +736,29 @@
         // del mismo equipo (mismo color, sin icono propio): no son niveles
         // jerárquicos ni sub-equipos.
         const porId = new Map(eq.miembros.map((p) => [p.id, p]));
+        // Denominación visual corta (fase 7.2); sin ella, el nombre oficial.
+        const nombreDe = (g) => g.nombreVisible || g.nombre;
+        // El emblema del aplicativo va en la tarjeta del líder (su identidad),
+        // no en el título: el equipo reúne VARIAS funciones.
         segmentos.push({
           id: eq.lider.id, nivel: padre ? 2 : 1, nombre: eq.nombre, cuenta: eq.total,
-          detalle: padre
-            ? `Sub-equipo de ${padre.nombre}`
-            : `${personas(eq.total)} · ${grupos.length} ${grupos.length === 1 ? 'grupo' : 'grupos'} por función`,
+          conGrupos: true,
+          detalle: padre ? `Sub-equipo de ${padre.nombre}` : personas(eq.total),
+          dirige: grupos.map((g) => ({ nombre: nombreDe(g), cuenta: g.ids.length, pendiente: g.tipo !== 'funcional' })),
           icono: eq.icono, color,
-          items: [{ persona: eq.lider, lider: true }],
+          items: [{ persona: eq.lider, lider: true, emblema: eq.icono, emblemaNombre: eq.nombre }],
         });
         grupos.forEach((g) => {
+          // Subdivisión visual de cada persona (cargos afines): solo presentación.
+          const subDe = new Map();
+          (g.subgrupos || []).forEach((sg) => sg.ids.forEach((id) => subDe.set(id, { clave: sg.clave, nombre: sg.nombre, cuenta: sg.ids.length })));
           segmentos.push({
             id: `${eq.lider.id}-${g.clave}`, nivel: padre ? 2 : 1, funcional: true,
-            pendiente: g.tipo !== 'funcional', nombre: g.nombre, cuenta: g.ids.length,
-            kicker: g.tipo === 'funcional' ? 'Grupo funcional' : 'Pendiente de clasificación',
+            pendiente: g.tipo !== 'funcional', nombre: nombreDe(g), cuenta: g.ids.length,
+            kicker: g.tipo === 'funcional' ? 'Grupo funcional' : 'Pendiente',
             detalle: `${personas(g.ids.length)} · ${eq.nombre}`,
             icono: '', color,
-            items: g.ids.map((id) => ({ persona: porId.get(id) })),
+            items: g.ids.map((id) => ({ persona: porId.get(id), sub: subDe.get(id) || null })),
           });
         });
       } else {
@@ -762,14 +783,21 @@
   function bloqueEquipo(seg, conTitulo, continua) {
     // Fila siguiente: «lomo» vertical con el nombre del equipo (identifica la fila).
     // Grupo funcional: encabezado tipográfico (sin emblema propio: no existe uno oficial).
+    // Líder de un equipo con agrupaciones (fase 7.2): sin emblema en el título
+    // (está en su tarjeta) y con la lista de agrupaciones que dirige.
     const cabeza = seg.funcional
       ? `<span class="grupo-kicker">${esc(seg.kicker)}</span>`
-      : medalla(seg.icono, 'medalla--grupo', seg.nombre);
+      : seg.conGrupos
+        ? '<span class="grupo-kicker grupo-kicker--lider">Agrupaciones funcionales</span>'
+        : medalla(seg.icono, 'medalla--grupo', seg.nombre);
+    const dirige = seg.conGrupos
+      ? `<ul class="grupo-dirige">${seg.dirige.map((d) => `<li${d.pendiente ? ' class="pendiente"' : ''}><span>${esc(d.nombre)}</span><i>${d.cuenta}</i></li>`).join('')}</ul>`
+      : '';
     const titulo = conTitulo
-      ? `<div class="grupo-titulo">
+      ? `<div class="grupo-titulo${seg.conGrupos ? ' grupo-titulo--dirige' : ''}">
           ${cabeza}
           <b>${esc(seg.nombre)}</b>
-          <small>${esc(seg.detalle)}</small>
+          <small>${esc(seg.detalle)}</small>${dirige}
           ${continua ? '<span class="grupo-continua">Continúa</span>' : ''}
         </div>`
       : `<div class="grupo-lomo"><span>${esc(seg.nombre)}</span></div>`;
@@ -778,11 +806,24 @@
       seg.staff ? 'grupo--staff' : '',
       seg.funcional ? 'grupo--funcional' : '',
       seg.pendiente ? 'grupo--pendiente' : '',
+      seg.conGrupos ? 'grupo--dirige' : '',
       conTitulo ? '' : 'grupo--sigue',
     ].filter(Boolean).join(' ');
     return P.el(`<article class="${clases}" style="${P.varsColor(seg.color, 'e')}">
       <div class="grupo-tarjetas">${titulo}</div>
     </article>`);
+  }
+
+  /**
+   * Subdivisión VISUAL de un grupo funcional (fase 7.2): subtítulo discreto
+   * con el número de personas y, debajo, sus tarjetas consecutivas. No es un
+   * equipo ni un nivel: sin emblema, sin líder y sin contar en indicadores.
+   */
+  function subgrupoEl(sub) {
+    return P.el(`<div class="subgrupo" data-subgrupo="${esc(sub.clave)}">
+      <p class="subgrupo-cab"><span>${esc(sub.nombre)}</span><i>${sub.cuenta}</i></p>
+      <div class="subgrupo-tarjetas"></div>
+    </div>`);
   }
 
   /** Fuerza el comienzo de una fila nueva en el área de flujo. */
@@ -826,7 +867,7 @@
             <li><span class="cl-tile"></span>Cada bloque es un equipo; abre con su nombre y su número de personas.</li>
             <li><span class="cl-lider">Líder</span>Persona a cargo del equipo.</li>
             <li><span class="cl-sub"></span>Sub-equipo dentro de otro equipo.</li>${conGrupos ? `
-            <li><span class="cl-func"></span>Grupo por función: personas del mismo equipo y la misma actividad; no es un nivel jerárquico.</li>` : ''}
+            <li><span class="cl-func"></span>Grupo por función: personas del mismo equipo y la misma actividad; sus subtítulos reúnen cargos afines. No es un nivel jerárquico.</li>` : ''}
           </ul>
         </div>
       </aside>
@@ -886,21 +927,36 @@
       const fila0 = bloque.offsetTop;
       let puestas = 0;
       let motivo = 'fin';
+      // Subdivisión visual en curso dentro de ESTE bloque (fase 7.2).
+      let subActual = null;
+      let contSub = null;
       for (const item of items) {
-        const t = P.el(tarjeta(item.persona, { lider: item.lider, forma: 'cuadro' }));
-        cont.appendChild(t);
-        P.ajustarTextos(t);
+        const t = P.el(tarjeta(item.persona, { lider: item.lider, forma: 'cuadro', emblema: item.emblema, emblemaNombre: item.emblemaNombre }));
+        // Primera persona de una subdivisión en este bloque: abre su subtítulo.
+        const abre = item.sub && item.sub.clave !== subActual ? subgrupoEl(item.sub) : null;
+        if (abre) cont.appendChild(abre);
+        const destino = abre ? abre.querySelector('.subgrupo-tarjetas') : item.sub ? contSub : cont;
+        destino.appendChild(t);
+        P.ajustarTextos(abre || t);
+        const quitar = () => {
+          destino.removeChild(t);
+          if (abre) cont.removeChild(abre);
+        };
         const cambioDeFila = bloque.offsetTop !== fila0;
         const muyAncho = bloque.offsetLeft + bloque.offsetWidth > anchoUtil + 0.5;
         if (cambioDeFila || muyAncho) {
-          cont.removeChild(t);
+          quitar();
           motivo = 'fila';
           break;
         }
         if (bloque.offsetTop + bloque.offsetHeight > area.clientHeight + 0.5) {
-          cont.removeChild(t);
+          quitar();
           motivo = 'pagina';
           break;
+        }
+        if (abre) {
+          subActual = item.sub.clave;
+          contSub = destino;
         }
         puestas += 1;
       }

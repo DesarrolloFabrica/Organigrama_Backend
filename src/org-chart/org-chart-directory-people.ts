@@ -30,6 +30,8 @@ export type DirectoryPlacement = {
 export type RoleNameOverrides = {
   byPerson: ReadonlyMap<string, string>;
   byRelation: ReadonlyMap<string, string>;
+  /** Nombre de cargo único → id (solo lo usa la agrupación funcional del PDF). */
+  roleIdByName?: ReadonlyMap<string, string>;
 };
 
 export type DirectoryBoss = {

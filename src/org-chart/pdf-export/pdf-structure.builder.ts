@@ -43,6 +43,12 @@
  *      jerarquía no cambia. Como el equipo ya no representa una sola
  *      función, su nombre deja de ser el de una función («Desarrollo»,
  *      «GIF») y pasa a ser «Equipo de <nombre>»; su icono se conserva.
+ *   8c. Presentación (fase 7.2, pdf-functional-presentation.config.ts): cada
+ *      grupo funcional conserva su nombre OFICIAL en `nombre` y lleva una
+ *      denominación corta en `nombreVisible`; sus miembros se subdividen
+ *      VISUALMENTE por id de cargo (`subgrupos`, partición de `ids`). Ni la
+ *      denominación ni las subdivisiones cambian la clasificación, la
+ *      jerarquía o los indicadores.
  *   9. Indicadores contados aquí, sin duplicados:
  *        personas  = personas DISTINTAS de toda la estructura (responsable incl.);
  *        staff     = solo los directos sin equipo;
@@ -64,6 +70,7 @@ import type {
   PdfEquipo,
   PdfGrupoFuncional,
   PdfPersona,
+  PdfSubgrupoCargo,
 } from './pdf-document.model';
 import {
   PDF_AGRUPACION_FUNCIONAL,
@@ -73,6 +80,10 @@ import {
   conTildes,
 } from './pdf-functional-groups.config';
 import {
+  PDF_PRESENTACION_FUNCIONAL,
+  type PdfPresentacionFuncional,
+} from './pdf-functional-presentation.config';
+import {
   PDF_SECCION_ANEXO,
   PDF_SECCION_COORDINACION_GENERAL,
   identidadDeEquipo,
@@ -80,6 +91,7 @@ import {
   nombreVisible,
   seccionDeArea,
   seccionDireccion,
+  tipoOracion,
   tipoTitulo,
 } from './pdf-sections.config';
 import { PDF_TEXTOS, PDF_TEXTO_PENDIENTE } from './pdf-texts.config';
@@ -94,8 +106,9 @@ export type PdfFuentePersona = {
   /** core.school.id (agrupador de catálogo; null si no tiene). Agrupación funcional. */
   schoolId?: string | null;
   /**
-   * core.role.id del cargo vigente SOLO si la versión no lo cambió (los
-   * overrides exponen el nombre, no el id); null en otro caso.
+   * core.role.id del cargo EFECTIVO (el que muestra la tarjeta): el base si
+   * la versión no lo cambió o, con override, el id del catálogo con ese
+   * nombre si es único (idCargoEfectivo); null si no se sabe con certeza.
    */
   roleId?: string | null;
 };
@@ -297,6 +310,7 @@ export function construirEstructuraPdf(
   ): PdfGrupoFuncional[] | null => {
     const config = PDF_AGRUPACION_FUNCIONAL[claveCoord];
     if (!config || miembros.length === 0) return null;
+    const presentacion = PDF_PRESENTACION_FUNCIONAL[claveCoord];
     const porClave = new Map<string, PdfGrupoFuncional>();
     for (const m of miembros) {
       const fuente = elegibles.get(m.id)!;
@@ -306,17 +320,16 @@ export function construirEstructuraPdf(
       });
       let clave: string;
       let nombre: string;
+      let corto: string | undefined;
       if (c.tipo === 'funcional') {
         clave = `agrupador-${c.agrupadorId}`;
-        const regla = config.agrupadores.find(
-          (a) => a.agrupadorId === c.agrupadorId,
-        )!;
-        // Denominación aprobada si existe; si no, el nombre OFICIAL del
-        // agrupador en la base (core.school.name), en tipo título.
+        // Nombre OFICIAL del agrupador en la base (core.school.name), en tipo
+        // título; la denominación visual corta viaja aparte (fase 7.2).
         const oficial = nombreAgrupador.get(c.agrupadorId);
-        nombre =
-          regla.nombreAprobado ??
-          (oficial ? tipoTitulo(conTildes(oficial)) : PDF_GRUPO_POR_CLASIFICAR);
+        nombre = oficial
+          ? tipoTitulo(conTildes(oficial))
+          : PDF_GRUPO_POR_CLASIFICAR;
+        corto = presentacion?.denominaciones[c.agrupadorId];
       } else if (c.tipo === 'por-confirmar') {
         clave = 'por-confirmar';
         nombre = PDF_GRUPO_POR_CONFIRMAR;
@@ -327,6 +340,7 @@ export function construirEstructuraPdf(
       const g = porClave.get(clave) ?? {
         clave,
         nombre,
+        ...(corto ? { nombreVisible: corto } : {}),
         tipo: c.tipo,
         ids: [],
       };
@@ -360,8 +374,59 @@ export function construirEstructuraPdf(
           pa.nombre.localeCompare(pb.nombre, 'es')
         );
       });
+      // Subdivisiones visuales por cargo (fase 7.2), solo en grupos funcionales.
+      if (g.tipo === 'funcional' && presentacion) {
+        g.subgrupos = subdivisiones(g.ids, porId, presentacion);
+        g.ids = g.subgrupos.flatMap((s) => s.ids);
+      }
     }
     return [...porClave.values()].sort((a, b) => orden(a) - orden(b));
+  };
+
+  /**
+   * Subdivisiones VISUALES de un grupo funcional (fase 7.2): personas con
+   * cargos afines juntas, por id de cargo del catálogo. Un cargo sin
+   * subdivisión configurada (o sin id fiable) forma la suya con su nombre
+   * oficial. No crean equipos, niveles ni indicadores.
+   */
+  const subdivisiones = (
+    ids: string[],
+    porId: Map<string, PdfPersona>,
+    presentacion: PdfPresentacionFuncional,
+  ): PdfSubgrupoCargo[] => {
+    const porClave = new Map<string, PdfSubgrupoCargo & { orden: number }>();
+    for (const id of ids) {
+      const cargoId = elegibles.get(id)!.roleId ?? null;
+      const i = cargoId
+        ? presentacion.subdivisiones.findIndex((s) =>
+            s.cargos.includes(cargoId),
+          )
+        : -1;
+      const cargo = porId.get(id)!.cargo;
+      const clave =
+        i >= 0
+          ? presentacion.subdivisiones[i].clave
+          : `cargo-${
+              cargoId ??
+              normalizar(cargo)
+                .replace(/[^A-Z0-9]+/g, '-')
+                .slice(0, 60)
+            }`;
+      const s = porClave.get(clave) ?? {
+        clave,
+        nombre:
+          i >= 0 ? presentacion.subdivisiones[i].nombre : tipoOracion(cargo),
+        ids: [],
+        orden: i >= 0 ? i : Number.MAX_SAFE_INTEGER,
+      };
+      s.ids.push(id);
+      porClave.set(clave, s);
+    }
+    return [...porClave.values()]
+      .sort(
+        (a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'),
+      )
+      .map(({ clave, nombre, ids: lista }) => ({ clave, nombre, ids: lista }));
   };
 
   /** Equipo (regla 7) a partir de un nodo con hijos; sub-equipos recursivos. */

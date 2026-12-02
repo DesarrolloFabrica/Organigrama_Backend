@@ -144,8 +144,20 @@ export function modeloConGrupos(): PdfDocumentModel {
           total: 6,
           nivel: 1,
           grupos: [
-            { clave: 'agrupador-1', nombre: 'Desarrollo', tipo: 'funcional', ids: ['11', '12'] },
-            { clave: 'agrupador-4', nombre: 'Producción Audiovisual de Contenido (Editores y Presentadoras)', tipo: 'funcional', ids: ['13', '14'] },
+            {
+              clave: 'agrupador-1', nombre: 'Desarrollo', nombreVisible: 'Desarrollo', tipo: 'funcional', ids: ['11', '12'],
+              subgrupos: [
+                { clave: 'fullstack', nombre: 'Desarrollo fullstack', ids: ['11'] },
+                { clave: 'ia', nombre: 'Desarrollo de inteligencia artificial', ids: ['12'] },
+              ],
+            },
+            {
+              clave: 'agrupador-4', nombre: 'Producción Audiovisual de Contenido (Editores y Presentadoras)', nombreVisible: 'Producción Audiovisual', tipo: 'funcional', ids: ['13', '14'],
+              subgrupos: [
+                { clave: 'edicion', nombre: 'Edición de video', ids: ['13'] },
+                { clave: 'realizacion', nombre: 'Realización audiovisual', ids: ['14'] },
+              ],
+            },
             { clave: 'por-clasificar', nombre: 'Por clasificar', tipo: 'por-clasificar', ids: ['15'] },
           ],
         },

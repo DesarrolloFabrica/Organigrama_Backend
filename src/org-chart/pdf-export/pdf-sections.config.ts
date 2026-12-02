@@ -104,8 +104,38 @@ export function tipoTitulo(texto: string): string {
       // (también tras un signo de apertura: «(EDITORES» → «(Editores»).
       return baja
         .split('-')
-        .map((p) => p.replace(/^([(«"¿¡]*)(.)/u, (_, a: string, c: string) => a + c.toLocaleUpperCase('es')))
+        .map((p) =>
+          p.replace(
+            /^([(«"¿¡]*)(.)/u,
+            (_, a: string, c: string) => a + c.toLocaleUpperCase('es'),
+          ),
+        )
         .join('-');
+    })
+    .join(' ');
+}
+
+/**
+ * Tipo oración (como `P.tipoOracion` de la plantilla para los cargos): solo
+ * la primera letra en mayúscula, salvo las siglas de PDF_SIGLAS.
+ */
+export function tipoOracion(texto: string): string {
+  return String(texto)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((palabra, i) => {
+      if (
+        palabra
+          .split('/')
+          .every((t) => PDF_SIGLAS.has(t.toUpperCase()) || /\d/.test(t))
+      ) {
+        return palabra.toUpperCase();
+      }
+      const baja = palabra.toLocaleLowerCase('es');
+      return i === 0
+        ? baja.charAt(0).toLocaleUpperCase('es') + baja.slice(1)
+        : baja;
     })
     .join(' ');
 }

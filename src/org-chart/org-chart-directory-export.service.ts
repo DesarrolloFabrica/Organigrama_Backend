@@ -207,6 +207,26 @@ ORDER BY e.person_id, e.edge_rank, e.boss_id NULLS LAST
   return { sql, overlayIds: source.overlayIds };
 }
 
+/**
+ * Id del cargo efectivo de una persona para la agrupación funcional del PDF.
+ * - Si la versión no cambió el cargo: el id base (core.person.role_id).
+ * - Si un override lo cambió (los overrides se resuelven por NOMBRE): el id
+ *   del catálogo con ese nombre, solo si el nombre es único en core.role.
+ * - Si no se puede saber con certeza: null (la persona se clasifica solo por
+ *   su agrupador, o queda «por clasificar»).
+ */
+export function idCargoEfectivo(
+  baseRoleId: string | null,
+  baseRoleName: string | null,
+  cargoEfectivo: string,
+  roleIdByName: ReadonlyMap<string, string>,
+): string | null {
+  if (baseRoleId != null && cargoEfectivo === text(baseRoleName)) {
+    return text(baseRoleId);
+  }
+  return roleIdByName.get(cargoEfectivo.trim().toUpperCase()) ?? null;
+}
+
 function text(value: string | null | undefined): string {
   return (value ?? '').trim();
 }
@@ -528,7 +548,7 @@ export class OrgChartDirectoryExportService {
     rowCount: number;
   }> {
     // Lectura: la MISMA del Excel y el HTML (una instantánea, sin consultas propias).
-    const { people, placements, versionLabel, versionId } =
+    const { people, placements, roleIdByName, versionLabel, versionId } =
       await this.loadActiveDirectoryPeople(viewer);
     const photoUrlById = new Map<string, string | null>();
     for (const { row } of people) {
@@ -544,13 +564,13 @@ export class OrgChartDirectoryExportService {
           schoolName: text(row.school_name),
           // Agrupación funcional (fase 7.1): ids de catálogo, nunca de la persona.
           schoolId: row.school_id == null ? null : text(row.school_id),
-          // El id del cargo solo es fiable si la versión no cambió el cargo
-          // (los overrides se resuelven por nombre).
-          roleId:
-            row.base_role_id != null &&
-            text(resolved.roleName) === text(row.base_role_name)
-              ? text(row.base_role_id)
-              : null,
+          // Id del cargo EFECTIVO (el que muestra la tarjeta). Ver idCargoEfectivo.
+          roleId: idCargoEfectivo(
+            row.base_role_id,
+            row.base_role_name,
+            text(resolved.roleName),
+            roleIdByName,
+          ),
         })),
         placements,
         rootPersonId: ORG_CHART_ROOT_PERSON_ID,
@@ -614,6 +634,8 @@ export class OrgChartDirectoryExportService {
     people: DirectoryPerson[];
     /** Todas las ubicaciones efectivas (también de no elegibles), para agrupar. */
     placements: CoordinationPlacement[];
+    /** Nombre de cargo único → id (solo la agrupación funcional del PDF). */
+    roleIdByName: ReadonlyMap<string, string>;
     versionLabel: string;
     versionId: string;
   }> {
@@ -661,7 +683,13 @@ export class OrgChartDirectoryExportService {
       areaName: text(row.area_name),
       fullName: text(row.full_name),
     }));
-    return { people, placements, versionLabel, versionId };
+    return {
+      people,
+      placements,
+      roleIdByName: overrides.roleIdByName ?? new Map<string, string>(),
+      versionLabel,
+      versionId,
+    };
   }
 
   /**
