@@ -45,7 +45,17 @@ export interface VacancyPlacementDto {
   personId: string | null;
   /** Camino desde la cabeza (o la raíz) hasta el nodo; cabezas si no se ubicó. */
   path: string[];
-  via: 'area' | 'school' | 'program-school' | 'direction' | null;
+  /**
+   * `school-majority`: escuela repartida en varios equipos; nodo que reúne a
+   * la mayoría de sus personas.
+   */
+  via:
+    | 'area'
+    | 'school'
+    | 'program-school'
+    | 'school-majority'
+    | 'direction'
+    | null;
   reason:
     | 'school-without-node'
     | 'school-ambiguous'
