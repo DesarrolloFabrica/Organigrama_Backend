@@ -73,10 +73,12 @@ export class OrgChartPdfExportService {
 
     const t1 = Date.now();
     const personas = personasDelDocumento(modelo);
-    const { fotos, omitidas } = await this.photos.obtener(
+    const grandes = idsRetratoGrande(modelo);
+    const { fotos, omitidas, variantesGoogle } = await this.photos.obtener(
       personas.map((p) => ({
         id: p.id,
         photoUrl: entrada.photoUrlById.get(p.id) ?? null,
+        grande: grandes.has(p.id),
       })),
     );
     const msObtencion = Date.now() - t1;
@@ -84,7 +86,7 @@ export class OrgChartPdfExportService {
     const plantilla = this.assets.plantilla();
     const generacion = await this.renderer.generar({
       fotos,
-      grandes: idsRetratoGrande(modelo),
+      grandes,
       construirHtml: (fotosOptimizadas) => {
         marcarFotos(modelo, new Set(Object.keys(fotosOptimizadas)));
         return construirHtmlPdf({
@@ -106,16 +108,19 @@ export class OrgChartPdfExportService {
         ...omitidas,
         ...(generacion.fotosDanadas ? { danada: generacion.fotosDanadas } : {}),
       },
+      variantesGoogle,
       msDatos,
       msFotos: msObtencion + generacion.msFotos,
       msRender: generacion.msRender,
+      avisosMaquetacion: generacion.avisosMaquetacion.length,
     };
     // Solo conteos y tiempos: nunca nombres, cargos ni URLs.
     this.log.log(
       `[OrgChartPdfExport] paginas=${stats.paginas} bytes=${stats.bytes} personas=${stats.personas} ` +
         `coordinaciones=${modelo.coordinaciones.length} anexo=${modelo.anexo?.personas ?? 0} ` +
         `fotos=${stats.fotosIncrustadas} omitidas=${JSON.stringify(stats.fotosOmitidas)} ` +
-        `ms(datos=${msDatos} fotos=${stats.msFotos} render=${stats.msRender})`,
+        `ms(datos=${msDatos} fotos=${stats.msFotos} render=${stats.msRender}) ` +
+        `avisosMaquetacion=${stats.avisosMaquetacion}`,
     );
     return { buffer: generacion.pdf, personas: modelo.total, stats };
   }

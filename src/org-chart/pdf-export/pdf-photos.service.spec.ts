@@ -16,6 +16,7 @@ import {
   PdfPhotosService,
   tipoImagen,
   urlEfectiva,
+  varianteGoogle,
 } from './pdf-photos.service';
 
 const JPEG = Buffer.from([
@@ -244,6 +245,110 @@ describe('PdfPhotosService', () => {
     await expect(servicio.obtener([])).resolves.toEqual({
       fotos: new Map(),
       omitidas: {},
+      variantesGoogle: { usadas: 0, fallidas: 0 },
+    });
+  });
+});
+
+describe('variantes de mayor resolución de Google (PDF_PHOTO_GOOGLE_VARIANTES)', () => {
+  const G = 'https://lh3.googleusercontent.com/a/ACg8ocSintetico123=s96-c';
+
+  it('varianteGoogle: mismo recurso y host; tarjeta s256-c, retrato grande s0', () => {
+    expect(varianteGoogle(new URL(G), false)?.href).toBe(
+      'https://lh3.googleusercontent.com/a/ACg8ocSintetico123=s256-c',
+    );
+    expect(varianteGoogle(new URL(G), true)?.href).toBe(
+      'https://lh3.googleusercontent.com/a/ACg8ocSintetico123=s0',
+    );
+  });
+
+  it.each([
+    'https://otro.googleusercontent.com/a/x=s96-c',
+    'http://lh3.googleusercontent.com/a/x=s96-c',
+    'https://lh3.googleusercontent.com/a/x',
+    'https://storage.googleapis.com/b/x=s96-c',
+  ])('sin variante para %s', (u) => {
+    expect(varianteGoogle(new URL(u), true)).toBeNull();
+  });
+
+  describe('PdfPhotosService con variantes', () => {
+    let anterior: NodeJS.ProcessEnv;
+    let fetchOriginal: typeof fetch;
+    let getPhotoPayload: jest.Mock;
+    let servicio: PdfPhotosService;
+
+    beforeEach(() => {
+      anterior = { ...process.env };
+      Object.assign(process.env, ENV, { PDF_PHOTO_GOOGLE_VARIANTES: 'true' });
+      fetchOriginal = global.fetch;
+      getPhotoPayload = jest
+        .fn()
+        .mockResolvedValue({ bytes: PNG, contentType: 'image/png' });
+      servicio = new PdfPhotosService(
+        { getPhotoPayload } as unknown as OrgChartPhotoService,
+        { get: () => undefined } as unknown as LocalProfilePhotosIndex,
+      );
+    });
+    afterEach(() => {
+      process.env = anterior;
+      global.fetch = fetchOriginal;
+    });
+
+    it('usa la variante (JPEG) y no llama al sistema actual', async () => {
+      const pedidas: string[] = [];
+      global.fetch = jest.fn((u: URL) => {
+        pedidas.push(String(u));
+        return Promise.resolve(new Response(JPEG, { status: 200 }));
+      });
+      const r = await servicio.obtener([
+        { id: '1', photoUrl: G, grande: true },
+        { id: '2', photoUrl: G.replace('123', '456'), grande: false },
+      ]);
+      expect(pedidas.sort()).toEqual([
+        'https://lh3.googleusercontent.com/a/ACg8ocSintetico123=s0',
+        'https://lh3.googleusercontent.com/a/ACg8ocSintetico456=s256-c',
+      ]);
+      expect(r.fotos.get('1')?.contentType).toBe('image/jpeg');
+      expect(r.variantesGoogle).toEqual({ usadas: 2, fallidas: 0 });
+      expect(getPhotoPayload).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['HTTP 404', () => Promise.resolve(new Response('no', { status: 404 }))],
+      [
+        'no es imagen',
+        () => Promise.resolve(new Response('<html>', { status: 200 })),
+      ],
+      [
+        'demasiado grande',
+        () =>
+          Promise.resolve(
+            new Response(Buffer.alloc(4096, 0xff), { status: 200 }),
+          ),
+      ],
+      ['error de red', () => Promise.reject(new Error('ECONNRESET'))],
+    ])(
+      'si la variante falla (%s) se usa la foto del sistema actual',
+      async (_caso, respuesta) => {
+        global.fetch = jest.fn(respuesta);
+        const r = await servicio.obtener([
+          { id: '1', photoUrl: G, grande: false },
+        ]);
+        expect(r.fotos.get('1')?.contentType).toBe('image/png');
+        expect(r.variantesGoogle).toEqual({ usadas: 0, fallidas: 1 });
+        expect(getPhotoPayload).toHaveBeenCalledWith('1');
+      },
+    );
+
+    it('desactivado (por defecto): ninguna descarga directa', async () => {
+      process.env.PDF_PHOTO_GOOGLE_VARIANTES = 'false';
+      global.fetch = jest.fn();
+      const r = await servicio.obtener([
+        { id: '1', photoUrl: G, grande: true },
+      ]);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(r.variantesGoogle).toEqual({ usadas: 0, fallidas: 0 });
+      expect(r.fotos.get('1')?.contentType).toBe('image/png');
     });
   });
 });

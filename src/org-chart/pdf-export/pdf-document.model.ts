@@ -132,4 +132,8 @@ export type PdfGenerationStats = {
   msDatos: number;
   msFotos: number;
   msRender: number;
+  /** Fotos de Google en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES; 0 si está desactivado). */
+  variantesGoogle: { usadas: number; fallidas: number };
+  /** Textos que no caben en su caja (control de calidad; debería ser 0). */
+  avisosMaquetacion: number;
 };

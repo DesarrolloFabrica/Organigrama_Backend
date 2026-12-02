@@ -20,6 +20,7 @@
  * | PDF_PHOTO_MAX_BYTES              | 5242880 | Tamaño máximo de una fotografía original (5 MB).|
  * | PDF_PHOTO_CONCURRENCY            | 4       | Fotografías obtenidas en paralelo.              |
  * | PDF_PHOTO_ALLOWED_HOSTS          | ver abajo | Dominios de origen admitidos (lista con comas; `*.dominio` admite subdominios). |
+ * | PDF_PHOTO_GOOGLE_VARIANTES       | false   | Fotos de Google en mayor resolución SOLO para el PDF: `=s256-c` en tarjetas y el original (`=s0`) en retratos destacados, del mismo recurso y host. Si falla, la foto actual. |
  */
 
 function entero(nombre: string, defecto: number, min = 1): number {
@@ -61,6 +62,8 @@ export type PdfExportConfig = {
   photoMaxBytes: number;
   photoConcurrency: number;
   photoAllowedHosts: string[];
+  /** Variantes de mayor resolución de las fotos de Google (ver tabla). */
+  photoGoogleVariants: boolean;
 };
 
 export function getPdfExportConfig(): PdfExportConfig {
@@ -83,5 +86,6 @@ export function getPdfExportConfig(): PdfExportConfig {
     photoAllowedHosts: hosts.length
       ? hosts
       : [...PDF_PHOTO_DEFAULT_ALLOWED_HOSTS],
+    photoGoogleVariants: booleano('PDF_PHOTO_GOOGLE_VARIANTES', false),
   };
 }

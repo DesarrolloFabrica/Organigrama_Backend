@@ -47,7 +47,54 @@ export type PdfMotivoOmision =
 export type PdfFotosResultado = {
   fotos: Map<string, PdfFotoOriginal>;
   omitidas: Partial<Record<PdfMotivoOmision, number>>;
+  /** Fotos de Google obtenidas en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES). */
+  variantesGoogle: { usadas: number; fallidas: number };
 };
+
+/** Único host cuyas fotos admiten variantes de tamaño (fotos de cuenta de Google). */
+export const HOST_FOTOS_GOOGLE = 'lh3.googleusercontent.com';
+/** Lado de la variante para tarjetas (~22–28 mm impresos). */
+export const VARIANTE_GOOGLE_TARJETA = 's256-c';
+/** Retratos destacados: el ORIGINAL; la optimización lo reduce (nunca amplía). */
+export const VARIANTE_GOOGLE_GRANDE = 's0';
+
+/**
+ * Variante de mayor resolución del MISMO recurso de Google: la URL guardada
+ * (claim `picture` de Google Sign-In) termina en `=s96-c`; Google sirve el
+ * mismo recurso con otro sufijo de tamaño. Solo para el host de fotos de
+ * Google y URLs con sufijo de tamaño; si no, null (se usa la foto actual).
+ * `=s256-c` puede venir AMPLIADA por Google si el original es menor: por eso
+ * los retratos grandes piden el original y lo reduce la optimización.
+ */
+export function varianteGoogle(url: URL, grande: boolean): URL | null {
+  if (url.hostname !== HOST_FOTOS_GOOGLE || url.protocol !== 'https:')
+    return null;
+  const m = /^(\/[^=]+)=s\d+(?:-[a-z-]+)?$/i.exec(url.pathname);
+  if (!m) return null;
+  const v = new URL(`https://${HOST_FOTOS_GOOGLE}`);
+  v.pathname = `${m[1]}=${grande ? VARIANTE_GOOGLE_GRANDE : VARIANTE_GOOGLE_TARJETA}`;
+  return v;
+}
+
+/** Descarga directa de una variante: sin redirecciones ni credenciales, con tope de bytes. */
+async function descargarVariante(
+  url: URL,
+  timeoutMs: number,
+  maxBytes: number,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  // Node no envía cookies ni credenciales; sin redirecciones (no se sigue a otro host).
+  const r = await fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!r.ok) return null;
+  const declarado = Number(r.headers.get('content-length') ?? '0');
+  if (declarado > maxBytes) return null;
+  const bytes = Buffer.from(await r.arrayBuffer());
+  if (bytes.length === 0 || bytes.length > maxBytes) return null;
+  const tipo = tipoImagen(bytes);
+  return tipo ? { bytes, contentType: tipo } : null;
+}
 
 /** Tipo de imagen por firma (no por la cabecera Content-Type, que puede mentir). */
 export function tipoImagen(bytes: Buffer): string | null {
@@ -139,7 +186,11 @@ export class PdfPhotosService {
    * @param personas  id + URL guardada de cada persona del documento (una vez cada una).
    */
   async obtener(
-    personas: ReadonlyArray<{ id: string; photoUrl: string | null }>,
+    personas: ReadonlyArray<{
+      id: string;
+      photoUrl: string | null;
+      grande?: boolean;
+    }>,
   ): Promise<PdfFotosResultado> {
     const config = getPdfExportConfig();
     const hosts = hostsAdmitidos(config);
@@ -149,6 +200,7 @@ export class PdfPhotosService {
     const omitidas: Partial<Record<PdfMotivoOmision, number>> = {};
     const omitir = (motivo: PdfMotivoOmision) =>
       (omitidas[motivo] = (omitidas[motivo] ?? 0) + 1);
+    const variantesGoogle = { usadas: 0, fallidas: 0 };
 
     const cola = [...personas];
     const trabajador = async () => {
@@ -164,6 +216,7 @@ export class PdfPhotosService {
           basePublica,
           config,
           Math.min(config.photoTimeoutMs, restante),
+          variantesGoogle,
         );
         if ('motivo' in r) omitir(r.motivo);
         else fotos.set(p.id, r);
@@ -177,17 +230,19 @@ export class PdfPhotosService {
     );
 
     this.log.log(
-      `[PdfPhotos] solicitadas=${personas.length} incrustables=${fotos.size} omitidas=${JSON.stringify(omitidas)}`,
+      `[PdfPhotos] solicitadas=${personas.length} incrustables=${fotos.size} omitidas=${JSON.stringify(omitidas)} ` +
+        `variantesGoogle=${JSON.stringify(variantesGoogle)}`,
     );
-    return { fotos, omitidas };
+    return { fotos, omitidas, variantesGoogle };
   }
 
   private async unaFoto(
-    p: { id: string; photoUrl: string | null },
+    p: { id: string; photoUrl: string | null; grande?: boolean },
     hosts: string[],
     basePublica: string,
     config: PdfExportConfig,
     timeoutMs: number,
+    variantes: { usadas: number; fallidas: number },
   ): Promise<PdfFotoOriginal | { motivo: PdfMotivoOmision }> {
     const url = urlEfectiva(p.photoUrl, basePublica);
     const autorizada =
@@ -206,17 +261,36 @@ export class PdfPhotosService {
         contentType: local.contentType,
       }));
     } else {
-      pendiente = this.photoService.getPhotoPayload(p.id).then(
-        (payload) => ({
-          bytes: payload.bytes,
-          contentType: payload.contentType,
-        }),
-        (error: unknown) => {
-          // NotFound = la persona no tiene foto en ningún proveedor.
-          if (error instanceof NotFoundException) return null;
-          throw error;
-        },
-      );
+      const delServicio = () =>
+        this.photoService.getPhotoPayload(p.id).then(
+          (payload) => ({
+            bytes: payload.bytes,
+            contentType: payload.contentType,
+          }),
+          (error: unknown) => {
+            // NotFound = la persona no tiene foto en ningún proveedor.
+            if (error instanceof NotFoundException) return null;
+            throw error;
+          },
+        );
+      // Mayor resolución (opcional): mismo recurso de Google, mismo host
+      // autorizado. Ante cualquier fallo, la foto del sistema actual.
+      const variante =
+        config.photoGoogleVariants && url
+          ? varianteGoogle(url, Boolean(p.grande))
+          : null;
+      pendiente = variante
+        ? descargarVariante(variante, timeoutMs, config.photoMaxBytes)
+            .catch(() => null)
+            .then((v) => {
+              if (v) {
+                variantes.usadas += 1;
+                return v;
+              }
+              variantes.fallidas += 1;
+              return delServicio();
+            })
+        : delServicio();
     }
 
     let temporizador: NodeJS.Timeout | undefined;
