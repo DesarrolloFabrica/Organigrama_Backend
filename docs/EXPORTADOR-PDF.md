@@ -404,6 +404,86 @@ registradas desde `eb1669b`.
 | `mc-pipeline/shadow-resolver/shadow-resolver.spec.ts` | critical controls via runtime · wouldSkip is true only when RESOLVED and skip flag stays false |
 | `mc-pipeline/shadow-resolver/skip-eligibility.spec.ts` | P2 ambiguous blocks P3 skip independently · competitor blocks skip · RESOLVED with strong competitor is NOT_SKIP_ELIGIBLE |
 
-Resultado de esta rama: 1692 pruebas OK, 17 fallidas (las de la tabla) y 29
-omitidas, en 154 suites. Ninguna falla nueva. Todas las pruebas de los
+Resultado de esta rama (2-dic-2026, tras la corrección de identidad): 1702
+pruebas OK, 17 fallidas (las de la tabla) y 29 omitidas, en 154 suites. Ninguna falla nueva. Todas las pruebas de los
 exportadores pasan, las del PDF y las de HTML/Excel.
+
+## 14. Validación con datos reales (2-dic-2026, copia local aislada)
+
+**Mecanismo:** `scripts/pdf-export/copia-local-real/README.md`.
+- Instantánea con `pg_dump` en una sesión de solo lectura forzada por el
+  servidor, con evidencia de 0 xid.
+- Copia en `127.0.0.1:5450`, con datos minimizados.
+- Generación por el flujo funcional completo: permiso, lectura y auditoría,
+  todo en la copia.
+- El operador es una persona real con autorización registrada.
+- **Producción no recibió ninguna escritura**, y la aplicación nunca tuvo sus
+  credenciales.
+
+**Resultados (versión 4, «periodo-agosto-2026»):**
+
+| Indicador | Valor |
+|---|---|
+| Personas (PDF = Excel = HTML, misma instantánea) | **196 = 196 = 196** |
+| Coordinaciones | 8 (todas en la portada y en el índice) |
+| Equipos con líder | 8: Operación Académica 6 (5 escuelas más 1 subequipo), Fábrica 2 |
+| Coordinación General | 1 responsable, equipo directo de 4, 190 personas en coordinaciones (suma 190: **sin duplicados**) |
+| Anexo | 0 personas |
+| Páginas | 16; 47 enlaces internos, 0 rotos |
+| Fotos | 194 de 196 incrustadas. Falta la del Director (sin foto en ningún proveedor: aparece con iniciales) y una URL alojada en el frontend `run.app`, destino no autorizado, igual que en producción |
+| Fotos manuales | Las 6, verificadas por SHA256 contra el inventario |
+| Peso y tiempo | 3,4 MB, 12–17 s (fotos 6–13 s, render 1,8–2,7 s) |
+| Restos de datos sintéticos | Ninguno |
+
+**Corrección funcional aplicada: identidad de equipos.**
+- **Antes:** el PDF nombraba los equipos por `core.school`. En Fábrica ese
+  campo agrupa equipos («DATOS», «DESARROLLO»), y salían «Escuela de Datos»
+  (sin icono) y «Escuela de Desarrollo».
+- **Ahora:** usa las **mismas reglas que el frontend vigente**
+  (`resolveCoordinationEmblem`, desplegado en 3e17843):
+  - escuelas por id y cargo, como en la corrección CP-004;
+  - equipos de Fábrica por persona.
+  Ver `identidadDeLider` en `pdf-sections.config.ts`.
+- **Resultado real:**
+  - Operación Académica: Escuela de Bellas Artes, de Ingenierías, de Negocios
+    (1079, cargo «Transformación Negocios»), de Transformación Empresarial y
+    de Transversales;
+  - Fábrica: Desarrollo y GIF.
+- **Sin cambios:** los colores y el diseño son los aprobados.
+
+**Hallazgos que no se corrigieron (requieren decisión).** Ver §15.
+
+## 15. Mejoras propuestas (no aplicadas: pendientes de revisión)
+
+1. **Calidad de fotos.** Las 237 fotos de Google están guardadas como
+   miniaturas de 96 px (`=s96-c`). En tarjetas se ven aceptables; en los
+   retratos grandes (Dirección, Coordinación General y responsables) se ven
+   blandas.
+   - **Propuesta:** solo para el PDF, pedir la variante `=s720-c` del mismo
+     host permitido, con la de 96 px como respaldo.
+   - **Costo:** más bytes por documento (~200 fotos de ~60 KB) y unos
+     segundos más.
+2. **Textos recortados.** Se detectaron 9 casos con datos reales:
+   - 7 **cargos largos** cortados en dos líneas («Líder de innovación y
+     transformación edu. esp. analítica de datos…», «Coordinador escuela
+     transformación empresarial», «Profesional competencias lectura
+     crítica»);
+   - 2 **nombres de escuela** en la lista lateral de equipos («Escuela de
+     Transforma…», «Escuela de Transversa…»).
+
+   **Opciones:**
+   - permitir 3 líneas o reducir un punto la letra de los cargos largos;
+   - permitir 2 líneas en la lista lateral;
+   - mostrar en la lista lateral un nombre corto («Transformación
+     Empresarial»).
+3. **Subequipo sin regla de identidad.** El subequipo de Negocios encabezado
+   por la persona 1093 (cargo «LITE») se llama «Equipo de <nombre>». Confirmar
+   el nombre o si debe mostrarse como subequipo.
+4. **Textos explicativos.** Hay 3 borradores que contradicen los datos reales:
+   Fábrica, Homologaciones y Operación Académica. Ver
+   `docs/EXPORTADOR-PDF-TEXTOS.md`.
+5. **Etiqueta «Fábrica · Analistas»** por `assignment_label`: hoy no aplica
+   (solo existe en la versión 6, inactiva). Si llega a la versión vigente, el
+   PDF necesitaría recibir las etiquetas de posición.
+6. **Infraestructura.** Ver `docs/EXPORTADOR-PDF-INFRAESTRUCTURA.md`
+   (recomendación: servicio de render separado).
