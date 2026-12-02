@@ -57,6 +57,12 @@ export type PdfGeneracion = {
   fotosDanadas: number;
   msFotos: number;
   msRender: number;
+  /**
+   * Textos que no caben en su caja según el control de calidad de la
+   * plantilla (debería ser 0). Contiene textos del documento: no se registra
+   * en logs, solo su cantidad.
+   */
+  avisosMaquetacion: Array<{ pagina: number; clase: string; texto: string }>;
 };
 
 /** Tamaño máximo (lado mayor, px) de las fotos incrustadas y calidad JPEG. */
@@ -192,7 +198,10 @@ export class PdfRendererService implements OnModuleDestroy {
         );
         const resultado = await page.evaluate(() => {
           const w = window as unknown as {
-            __PDF_LISTO?: { paginas: number };
+            __PDF_LISTO?: {
+              paginas: number;
+              avisos?: Array<{ pagina: number; clase: string; texto: string }>;
+            };
             __PDF_ERROR?: string;
           };
           return { listo: w.__PDF_LISTO ?? null, error: w.__PDF_ERROR ?? null };
@@ -218,6 +227,7 @@ export class PdfRendererService implements OnModuleDestroy {
           fotosDanadas: danadas,
           msFotos,
           msRender: Date.now() - t1,
+          avisosMaquetacion: resultado.listo.avisos ?? [],
         };
       })();
 

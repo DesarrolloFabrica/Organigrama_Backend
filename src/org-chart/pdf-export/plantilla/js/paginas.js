@@ -56,13 +56,19 @@
   /**
    * Fotografía: siempre object-fit: cover dentro de un marco con proporción fija
    * (nunca se deforma). Sin foto → representación alternativa con iniciales
-   * sobre el color de su equipo o coordinación.
+   * sobre el color de su equipo o coordinación. En los retratos destacados
+   * (`icono`: Dirección, Coordinación General, responsables) se agrega el
+   * emblema de su sección como marca de agua y la leyenda «Fotografía no
+   * disponible»: conserva la identidad sin inventar una imagen de la persona.
    */
-  function foto(persona, forma) {
+  function foto(persona, forma, icono) {
     // .foto-recorte lleva el recorte redondeado (clip-path, vectorial); el marco
     // .foto conserva sus anillos (box-shadow), que ese recorte borraría.
     if (persona.foto) return `<span class="foto foto--${forma}"><span class="foto-recorte"><img src="${persona.foto}" alt=""></span></span>`;
-    return `<span class="foto foto--${forma} foto--vacia" title="Sin fotografía"><span class="foto-ini">${esc(P.iniciales(persona.nombre))}</span><span class="foto-nota">Sin foto</span></span>`;
+    const silueta = icono ? P.rutaSilueta(icono) : '';
+    const emblema = silueta ? `<img class="foto-emblema" src="${silueta}" alt="" aria-hidden="true">` : '';
+    const nota = silueta ? 'Fotografía no disponible' : 'Sin foto';
+    return `<span class="foto foto--${forma} foto--vacia${silueta ? ' foto--vacia-destacada' : ''}" title="Sin fotografía">${emblema}<span class="foto-ini">${esc(P.iniciales(persona.nombre))}</span><span class="foto-nota">${nota}</span></span>`;
   }
 
   /** Tarjeta de persona: foto + nombre + cargo. `lider` añade la insignia. */
@@ -135,42 +141,207 @@
     return mejor;
   };
 
-  function varsRejilla(r, aspecto) {
-    return `--cols:${r.cols}; --celda:${r.celda.toFixed(2)}mm; --fw:${r.foto.toFixed(2)}mm; --fh:${(r.foto * aspecto).toFixed(2)}mm`;
+  /**
+   * Variables CSS de una rejilla. `--alto-texto` es el alto reservado para
+   * nombre y cargo bajo cada foto: P.ajustarTextos ajusta la letra a ese alto.
+   * `datos` (n, ancho, alto, opciones) permite recalcular la rejilla si algún
+   * texto no cabe ni a la letra mínima (P.reajustarRejillas).
+   */
+  function varsRejilla(r, aspecto, texto) {
+    const base = `--cols:${r.cols}; --celda:${r.celda.toFixed(2)}mm; --fw:${r.foto.toFixed(2)}mm; --fh:${(r.foto * aspecto).toFixed(2)}mm`;
+    return texto ? `${base}; --alto-texto:${texto}mm` : base;
   }
+  /** Atributo con los datos para recalcular una rejilla (ver P.reajustarRejillas). */
+  const datosRejilla = (n, ancho, alto, o) =>
+    `data-rejilla='${esc(JSON.stringify({ n, ancho, alto, o }))}'`;
 
   const enlace = (clave) => `#sec-${clave}`;
 
   /**
-   * Legibilidad sin cortes (se ejecuta con el elemento ya en el DOM):
-   *  - Nombre que no cabe en 2 líneas a 8,2 pt → 7,4 pt en 2 líneas; si aún
-   *    no cabe → 7,2 pt en 3 líneas y su cargo pasa a 1 línea (caso raro).
-   *  - Cargo que no cabe en 2 líneas a 6,8 pt → 6,3 pt.
-   *  - Títulos (h1/h2) con una palabra más ancha que su caja → se reduce el
-   *    cuerpo de 1 pt en 1 pt hasta que cabe (mínimo 16 pt).
-   * Nunca se baja de esos mínimos: si aun así no cabe, se nota con «…».
+   * Legibilidad SIN recortes (regla general; ningún caso particular):
+   *
+   * Tarjetas de persona. El nombre y el cargo se muestran SIEMPRE completos.
+   * Si no caben en el alto reservado bajo la foto (`--alto-texto`), la letra
+   * se reduce en proporción, por pasos, hasta los mínimos legibles:
+   *   nombre ≥ 7 pt · cargo ≥ 6 pt.
+   * Si aun así no caben, la tarjeta CRECE (clase `tarjeta--extendida`):
+   *   - en el flujo, crece su fila y la paginación medida pasa lo que no
+   *     quepa a la página de continuación;
+   *   - en las rejillas, P.reajustarRejillas reserva más alto de texto y
+   *     recalcula la rejilla (fotos algo menores).
+   *
+   * Textos de una línea (pies, subtítulos del índice) y títulos: se reduce la
+   * letra hasta que caben (mínimos indicados en cada caso).
+   * Textos de varias líneas (descripciones, equipos de la lista lateral,
+   * lomos): pasan a más líneas y, si hace falta, se reduce la letra.
+   * Nada se oculta con «…»: lo que aun así no cabe lo registra
+   * P.detectarDesbordes (control de calidad del render).
    */
-  P.ajustarTextos = function (raiz) {
-    raiz.querySelectorAll('.t-nombre').forEach((n) => {
-      if (n.scrollHeight <= n.clientHeight + 1) return;
-      n.classList.add('t-nombre--largo');
-      if (n.scrollHeight <= n.clientHeight + 1) return;
-      n.classList.add('t-nombre--muy-largo');
-      n.parentElement.querySelector('.t-cargo')?.classList.add('t-cargo--corto');
-    });
-    raiz.querySelectorAll('.t-cargo').forEach((c) => {
-      if (c.scrollHeight > c.clientHeight + 1) c.classList.add('t-cargo--largo');
-    });
-    const encoger = (el, minimo, paso) => {
-      let pt = parseFloat(getComputedStyle(el).fontSize) * 0.75;
-      while (el.scrollWidth > el.clientWidth + 1 && pt > minimo) {
-        pt -= paso;
-        el.style.fontSize = `${pt}pt`;
+  const MIN_NOMBRE_PT = 7;
+  const MIN_CARGO_PT = 6;
+  const PASOS_TARJETA = [1, 0.95, 0.9, 0.86, 0.82, 0.78, 0.74, 0.7, 0.66, 0.62];
+  const pt = (el) => parseFloat(getComputedStyle(el).fontSize) * 0.75;
+  const mmAPx = (mm) => (mm * 96) / 25.4;
+
+  /** Alto (px) disponible para el texto de una tarjeta, o null si no hay reserva. */
+  function textoDisponible(t) {
+    const reserva = getComputedStyle(t).getPropertyValue('--alto-texto').trim();
+    if (!reserva) return null;
+    const fig = t.querySelector('figcaption');
+    const margen = fig ? parseFloat(getComputedStyle(fig).marginTop) : 0;
+    return mmAPx(parseFloat(reserva)) - margen;
+  }
+
+  function ajustarTarjeta(t) {
+    const fig = t.querySelector('figcaption');
+    const n = t.querySelector('.t-nombre');
+    const c = t.querySelector('.t-cargo');
+    if (!fig || !n) return;
+    n.style.fontSize = '';
+    if (c) c.style.fontSize = '';
+    t.classList.remove('tarjeta--extendida');
+    const disponible = textoDisponible(t);
+    if (disponible == null) return; // sin reserva: el texto ocupa lo que necesita
+    const baseN = pt(n);
+    const baseC = c ? pt(c) : 0;
+    for (const f of PASOS_TARJETA) {
+      const tn = Math.max(baseN * f, Math.min(baseN, MIN_NOMBRE_PT));
+      const tc = c ? Math.max(baseC * f, Math.min(baseC, MIN_CARGO_PT)) : 0;
+      n.style.fontSize = `${tn.toFixed(2)}pt`;
+      if (c) c.style.fontSize = `${tc.toFixed(2)}pt`;
+      if (fig.offsetHeight <= disponible + 0.5) return;
+      if (tn <= MIN_NOMBRE_PT && (!c || tc <= MIN_CARGO_PT)) break;
+    }
+    t.classList.add('tarjeta--extendida'); // a la letra mínima: la tarjeta crece
+  }
+
+  /** Reduce la letra hasta que el contenido cabe a lo ancho (o alto) de su caja. */
+  function encoger(el, minimo, paso, eje) {
+    let tam = pt(el);
+    const desborda = () =>
+      eje === 'alto' ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1;
+    while (desborda() && tam > minimo) {
+      tam = Math.max(minimo, tam - paso);
+      el.style.fontSize = `${tam}pt`;
+    }
+  }
+
+  /** Reduce la letra mientras el texto ocupe más de `maxLineas` líneas. */
+  function limitarLineas(el, maxLineas, minimo, paso) {
+    const lineas = () => el.getBoundingClientRect().height / (parseFloat(getComputedStyle(el).lineHeight) || pt(el) * 1.6);
+    let tam = pt(el);
+    while (lineas() > maxLineas + 0.2 && tam > minimo) {
+      tam = Math.max(minimo, tam - paso);
+      el.style.fontSize = `${tam}pt`;
+    }
+  }
+
+  /**
+   * Columna del responsable (páginas Foco): si «Cargos del equipo» no cabe
+   * sobre el pie, se compacta por pasos (espaciado, letra ≥ 5,4 pt, barras) y,
+   * solo si aún no cabe, el retrato se reduce manteniendo su proporción 4:5.
+   * Todos los cargos siguen visibles y completos.
+   */
+  const PASOS_CARGOS = [
+    { gap: 1.6, fs: 6.0, barra: 1.0, pad: 3, foto: 60 },
+    { gap: 1.2, fs: 5.7, barra: 0.8, pad: 2.4, foto: 60 },
+    { gap: 1.0, fs: 5.4, barra: 0.7, pad: 2, foto: 60 },
+    { gap: 1.0, fs: 5.4, barra: 0.7, pad: 2, foto: 52 },
+    { gap: 0.9, fs: 5.4, barra: 0.6, pad: 1.6, foto: 46 },
+  ];
+  function compactarCargos(fig) {
+    const ul = fig.querySelector('.cargos ul');
+    if (!ul) return;
+    const sobra = () => fig.scrollHeight > fig.clientHeight + 1;
+    for (const p of PASOS_CARGOS) {
+      if (!sobra()) return;
+      ul.style.gap = `${p.gap}mm`;
+      fig.querySelector('.cargos').style.paddingTop = `${p.pad}mm`;
+      ul.querySelectorAll('span').forEach((s) => (s.style.fontSize = `${p.fs}pt`));
+      ul.querySelectorAll('i').forEach((i) => (i.style.height = `${p.barra}mm`));
+      ul.querySelectorAll('li').forEach((li) => (li.style.gridTemplateRows = `auto ${p.barra}mm`));
+      const foto = fig.querySelector('.foto');
+      if (foto && p.foto < 60) {
+        foto.style.height = `${p.foto}mm`;
+        foto.style.width = `${(p.foto * 0.8).toFixed(1)}mm`;
+        foto.style.setProperty('--fw', `${(p.foto * 0.8).toFixed(1)}mm`);
       }
-    };
+    }
+  }
+
+  P.ajustarTextos = function (raiz) {
+    raiz.querySelectorAll('.tarjeta').forEach(ajustarTarjeta);
+    raiz.querySelectorAll('.foco-responsable').forEach(compactarCargos);
     raiz.querySelectorAll('.foco-panel h1, .banda-titulo h1, .cg-titulo h1, .dir-contenido h1').forEach((h) => encoger(h, 16, 1));
     // Títulos de equipo con una palabra larga («Homologaciones») dentro de su ficha.
     raiz.querySelectorAll('.grupo-titulo b').forEach((b) => encoger(b, 6.4, 0.2));
+    // Lista lateral de equipos: hasta 2 líneas; si no, letra menor (mín. 6 pt).
+    raiz.querySelectorAll('.equipos-leyenda span').forEach((s) => limitarLineas(s, 2, 6, 0.2));
+    // Lomo vertical: en 1 o 2 columnas; si aún no cabe a lo alto, letra menor (mín. 4,4 pt).
+    raiz.querySelectorAll('.grupo-lomo span').forEach((s) => encoger(s, 4.4, 0.2, 'alto'));
+    // Descripción de la banda: hasta 3 líneas; si no, letra menor (mín. 7,6 pt).
+    raiz.querySelectorAll('.banda-titulo .descripcion').forEach((d) => limitarLineas(d, 3, 7.6, 0.2));
+    // Una línea: subtítulos del índice y pie (mín. 5 pt).
+    raiz.querySelectorAll('.fila-texto small, .pie > span').forEach((s) => encoger(s, 5, 0.2));
+  };
+
+  /**
+   * Rejillas (Foco, Coordinación General): si alguna tarjeta tuvo que crecer,
+   * se recalcula la rejilla reservando el alto que ese texto necesita (fotos
+   * algo menores) y se vuelven a ajustar los textos. Máximo 4 intentos.
+   */
+  P.reajustarRejillas = function (raiz) {
+    raiz.querySelectorAll('[data-rejilla]').forEach((rej) => {
+      for (let intento = 0; intento < 4; intento += 1) {
+        const extendidas = [...rej.querySelectorAll('.tarjeta--extendida')];
+        if (!extendidas.length) return;
+        const exceso = Math.max(
+          ...extendidas.map((t) => t.querySelector('figcaption').offsetHeight - textoDisponible(t)),
+        );
+        const d = JSON.parse(rej.getAttribute('data-rejilla'));
+        d.o.texto = +(d.o.texto + (exceso * 25.4) / 96 + 0.6).toFixed(2);
+        const r = P.ajustarRejilla(d.n, d.ancho, d.alto, d.o);
+        rej.setAttribute('data-rejilla', JSON.stringify(d));
+        rej.setAttribute('style', varsRejilla(r, d.o.aspecto, d.o.texto));
+        rej.querySelectorAll('.tarjeta').forEach(ajustarTarjeta);
+      }
+    });
+  };
+
+  /**
+   * Control de calidad: textos que se salen de su caja o de la página.
+   * No corrige nada; el resultado viaja en window.__PDF_LISTO.avisos.
+   */
+  P.detectarDesbordes = function (paginas) {
+    const avisos = [];
+    /** Ancestro más cercano que RECORTA su contenido (overflow distinto de visible). */
+    const recortador = (el, hasta) => {
+      for (let a = el.parentElement; a && a !== hasta; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') return a;
+      }
+      return hasta;
+    };
+    paginas.forEach((pg, i) => {
+      const pie = pg.querySelector('.pie');
+      const rp = pie && pie.getBoundingClientRect();
+      pg.querySelectorAll('.t-nombre, .t-cargo, .equipos-leyenda span, .grupo-lomo span, .grupo-titulo b, .descripcion, .fila-texto b, .fila-texto small, .pie > span, .rel-lista small, .cargo, .cargos span, h1, h2').forEach((el) => {
+        if (!el.textContent.trim()) return;
+        const r = el.getBoundingClientRect();
+        if (!r.width && !r.height) return;
+        // 1. Texto que queda fuera de la caja que lo recorta (o de la página).
+        const c = recortador(el, pg).getBoundingClientRect();
+        const recortado = r.bottom > c.bottom + 1 || r.right > c.right + 1 || r.top < c.top - 1 || r.left < c.left - 1;
+        // 2. Elementos de una línea cuyo texto no cabe a lo ancho.
+        const unaLinea = getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollWidth > el.clientWidth + 1;
+        // 3. Texto del contenido que invade el pie de página.
+        const sobrePie = rp && !pie.contains(el) && r.bottom > rp.top + 1 && r.top < rp.bottom && r.right > rp.left && r.left < rp.right;
+        if (recortado || unaLinea || sobrePie) {
+          avisos.push({ pagina: i + 1, clase: String(el.className || el.tagName).slice(0, 40), texto: el.textContent.trim().slice(0, 60) });
+        }
+      });
+    });
+    return avisos;
   };
 
   /* ═══ 2. Portada ═══════════════════════════════════════════════════════ */
@@ -347,7 +518,7 @@
       <div class="radar"></div>
       ${marcaAgua(sec.icono, 'dir-marca')}
       <figure class="dir-retrato">
-        ${foto(d.responsable, 'retrato')}
+        ${foto(d.responsable, 'retrato', sec.icono)}
         <figcaption>
           <span class="rol-tag">Responsable de la dirección</span>
           <b>${esc(d.responsable.nombre)}</b>
@@ -394,12 +565,13 @@
     // en la misma rejilla con la insignia «Dirección».
     const directos = cg.directosDireccion || [];
     const equipoVisible = cg.equipo.concat(directos);
-    const r = P.ajustarRejilla(equipoVisible.length, 186, 66, { gap: 6, texto: 15, aspecto: 1, max: 40 });
+    const opcionesCg = { gap: 6, texto: 15, aspecto: 1, max: 40 };
+    const r = P.ajustarRejilla(equipoVisible.length, 186, 66, opcionesCg);
     const contenido = `
       <div class="cg-banda tema-oscuro">
         <div class="fondo-reticula"></div>
         ${marcaAgua(sec.icono, 'cg-marca')}
-        <figure class="cg-retrato">${foto(cg.responsable, 'circulo')}<span class="orbita"></span><span class="orbita orbita--2"></span></figure>
+        <figure class="cg-retrato">${foto(cg.responsable, 'circulo', sec.icono)}<span class="orbita"></span><span class="orbita orbita--2"></span></figure>
         <div class="cg-titulo">
           <div class="dir-kicker">${medalla(sec.icono, 'medalla--s', sec.corto)}<span>Nivel 2 · Coordinación General</span></div>
           <h1>${esc(sec.nombre)}</h1>
@@ -421,7 +593,7 @@
       </div>
       <div class="cg-equipo">
         <header class="seccion-cab"><span class="kicker">Equipo directo</span><b>${equipoVisible.length} ${equipoVisible.length === 1 ? 'persona' : 'personas'}</b><span class="linea"></span></header>
-        <div class="rejilla-ajustada rejilla--circulos" style="${varsRejilla(r, 1)}">
+        <div class="rejilla-ajustada rejilla--circulos" style="${varsRejilla(r, 1, opcionesCg.texto)}" ${datosRejilla(equipoVisible.length, 186, 66, opcionesCg)}>
           ${cg.equipo.map((p) => tarjeta(p, { forma: 'circulo' })).join('')}
           ${directos.map((p) => tarjeta(p, { forma: 'circulo', insignia: 'Dirección' })).join('')}
         </div>
@@ -499,7 +671,7 @@
       </aside>
       <div class="foco-cuerpo">
         ${conResponsable ? `<figure class="foco-responsable">
-          ${foto(coord.responsable, 'retrato')}
+          ${foto(coord.responsable, 'retrato', sec.icono)}
           <figcaption>
             <span class="rol-tag">Responsable</span>
             <b>${esc(coord.responsable.nombre)}</b>
@@ -511,7 +683,7 @@
         ${n
           ? `<div class="foco-equipo">
           <header class="seccion-cab"><span class="kicker">Equipo</span><b>${n} ${n === 1 ? 'persona' : 'personas'}</b><span class="linea"></span></header>
-          <div class="rejilla-ajustada" style="${varsRejilla(r, aspectoFoco(n))}">
+          <div class="rejilla-ajustada" style="${varsRejilla(r, aspectoFoco(n), FOCO.texto)}" ${datosRejilla(n, conResponsable ? FOCO.ancho : FOCO_ANCHO_COMPLETO, FOCO.alto, Object.assign({ aspecto: aspectoFoco(n) }, FOCO, { ancho: conResponsable ? FOCO.ancho : FOCO_ANCHO_COMPLETO }))}>
             ${coord.staff.map((p) => tarjeta(p, { forma: 'cuadro' })).join('')}
           </div>
         </div>`
@@ -603,7 +775,7 @@
       </header>
       <aside class="flujo-lateral">
         ${coord.responsable && coord.responsable.id ? `<figure class="responsable-card">
-          ${foto(coord.responsable, 'retrato')}
+          ${foto(coord.responsable, 'retrato', sec.icono)}
           <figcaption><span class="rol-tag">Responsable</span><b>${esc(coord.responsable.nombre)}</b><span class="cargo">${esc(coord.responsable.cargo)}</span></figcaption>
         </figure>` : ''}
         <div class="equipos-leyenda"><p class="mini-titulo">Equipos de la coordinación</p><ol>${leyenda}</ol></div>
@@ -769,6 +941,7 @@
     paginas.forEach((p) => {
       if (!p.isConnected) escenario.appendChild(p);
       P.ajustarTextos(p);
+      P.reajustarRejillas(p);
     });
     return { paginas, refs };
   };

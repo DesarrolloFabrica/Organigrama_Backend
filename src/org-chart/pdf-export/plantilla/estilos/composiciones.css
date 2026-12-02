@@ -198,7 +198,7 @@
 .fila-texto { min-width: 0; }
 .fila-texto b { display: block; font: 600 9.8pt/1.2 var(--f-titulo); color: var(--tinta); }
 .nivel-1 > .indice-fila .fila-texto b { font-size: 12.5pt; }
-.fila-texto small { display: block; margin-top: .8mm; font: 500 5.9pt/1.2 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--tinta-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fila-texto small { display: block; margin-top: .8mm; font: 500 5.9pt/1.2 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--tinta-3); white-space: nowrap; }
 .fila-barra { height: 1.8mm; border-radius: 99px; background: #e6ecf3; overflow: hidden; }
 .fila-barra:empty { background: none; }
 .fila-barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--c-tinta), var(--c-acento)); }
@@ -359,7 +359,7 @@
   border-left: .7mm solid var(--c-acento);
 }
 .rel-lista .medalla { --m: 5.6mm; }
-.rel-lista small { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 5.9pt; font-weight: 600; color: var(--texto-o); }
+.rel-lista small { min-width: 0; font-size: 5.9pt; line-height: 1.1; font-weight: 600; color: var(--texto-o); }
 .rel-lista i { font: 700 6.6pt/1 var(--f-titulo); font-style: normal; color: var(--c-texto); }
 
 .cg-equipo {
@@ -382,8 +382,6 @@
 }
 .rejilla-ajustada .t-nombre { font-size: clamp(8.4pt, calc(var(--fw) * .075), 11.5pt); }
 .rejilla-ajustada .t-cargo { font-size: clamp(6.8pt, calc(var(--fw) * .055), 8pt); }
-.rejilla-ajustada .t-nombre--largo { font-size: clamp(7.6pt, calc(var(--fw) * .065), 10pt); }
-.rejilla-ajustada .t-cargo--largo { font-size: 6.3pt; }
 .rejilla--circulos .foto { width: var(--fw); height: var(--fw); }
 .rejilla--circulos .foto { box-shadow: 0 0 0 .5mm #fff, 0 0 0 1.1mm rgb(var(--c-rgb) / .55), 0 .7mm 0 1.1mm rgba(15, 23, 42, .08); }
 .cg-kpis { grid-column: 2; grid-row: 1 / 3; grid-template-columns: 1fr; align-content: center; gap: 2.6mm; }
@@ -478,11 +476,9 @@
 .banda-titulo { flex: 1; min-width: 0; }
 .banda-titulo .kicker { margin-top: 2.6mm; color: rgb(255 255 255 / .72); }
 .banda-titulo h1 { margin: 1mm 0 1.6mm; font: 800 24pt/1.04 var(--f-titulo); letter-spacing: -.012em; color: #fff; }
+/* Texto completo (sin «…»): P.ajustarTextos reduce la letra hasta 7,6 pt si
+   pasa de 3 líneas; el detector de desbordes avisa si aun así no cabe. */
 .banda-titulo .descripcion {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   max-width: 150mm;
   font-size: 8.6pt;
   line-height: 1.45;
@@ -539,7 +535,8 @@
   border-left: 1mm solid var(--e-tinta);
 }
 .equipos-leyenda .medalla { --m: 6.4mm; box-shadow: 0 0 0 .3mm var(--e-tinta); }
-.equipos-leyenda span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 7.2pt; font-weight: 600; color: var(--tinta); }
+/* Nombre del equipo completo: hasta 2 líneas (P.ajustarTextos reduce la letra si hace falta). */
+.equipos-leyenda span { min-width: 0; font-size: 7.2pt; line-height: 1.12; font-weight: 600; color: var(--tinta); }
 .equipos-leyenda i { font: 600 7.2pt/1 var(--f-titulo); font-style: normal; color: var(--tinta-2); }
 .equipos-leyenda em { font: 500 5.8pt/1 var(--f-mono); font-style: normal; color: var(--tinta-3); }
 .ley-n2 a { margin-left: 4mm; border-left-style: dashed; }
@@ -565,7 +562,9 @@
 .flujo-area[data-talla='L'] { --celda: 33mm; --fw: 28mm; --fh: 28mm; }
 /* Continuación: 4 filas de 40,8 mm + 3 × 2,4 mm = 170,4 mm ≤ 172,5 mm disponibles. */
 .flujo-area--completa { left: 14mm; top: 22mm; }
-.flujo-area .tarjeta { height: calc(var(--fh) + var(--alto-texto)); }
+/* Alto mínimo común (filas alineadas); una tarjeta con texto que no cabe a la
+   letra mínima crece, y con ella su fila: la paginación medida lo absorbe. */
+.flujo-area .tarjeta { min-height: calc(var(--fh) + var(--alto-texto)); }
 /* El texto aprovecha 0,8 mm del espacio entre tarjetas a cada lado. */
 .flujo-area .tarjeta figcaption { width: calc(100% + 1.6mm); margin-left: -.8mm; margin-right: -.8mm; }
 
@@ -603,11 +602,11 @@
 .grupo-lomo span {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Nombre completo: si no cabe en una columna, pasa a dos (sin «…»). */
+  white-space: normal;
   max-height: 100%;
-  font: 700 5.2pt/1 var(--f-mono);
+  text-align: center;
+  font: 700 5.2pt/1.1 var(--f-mono);
   letter-spacing: .1em;
   text-transform: uppercase;
   color: #fff;
@@ -618,7 +617,7 @@
 .grupo-titulo {
   position: relative;
   width: var(--celda);
-  height: calc(var(--fh) + var(--alto-texto));
+  min-height: calc(var(--fh) + var(--alto-texto));
   padding: 2.4mm;
   border-radius: 2.4mm;
   overflow: hidden;

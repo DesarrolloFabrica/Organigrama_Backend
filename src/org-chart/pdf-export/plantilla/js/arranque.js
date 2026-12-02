@@ -12,7 +12,8 @@
  *   4. Construye las páginas en el escenario (medición), las ordena en
  *      #documento y las numera.
  *   5. Espera a que todas las imágenes estén decodificadas y avisa al servidor:
- *        window.__PDF_LISTO = { paginas }   o   window.__PDF_ERROR = 'mensaje'.
+ *        window.__PDF_LISTO = { paginas, avisos }   o   window.__PDF_ERROR = 'mensaje'.
+ *        `avisos`: textos que no caben en su caja (control de calidad).
  *
  * El servidor bloquea cualquier petición de red de esta página: todo llega
  * incrustado.
@@ -121,7 +122,9 @@
 
     // Todas las imágenes decodificadas antes de imprimir (las dañadas no frenan).
     await Promise.all([...document.images].map((img) => (img.decode ? img.decode().catch(() => null) : null)));
-    window.__PDF_LISTO = { paginas: paginas.length };
+    // Control de calidad: textos que no caben en su caja (no debería haber ninguno).
+    const avisos = P.detectarDesbordes(paginas);
+    window.__PDF_LISTO = { paginas: paginas.length, avisos };
   }
 
   iniciar().catch((error) => {
