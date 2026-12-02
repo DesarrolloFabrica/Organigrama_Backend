@@ -1,63 +1,69 @@
-# Exportador PDF · Inventario de textos pendientes de aprobación
+# Exportador PDF · Textos institucionales para revisión final
 
-**Estado (2-dic-2026): ningún texto está aprobado.** Todos se muestran con el
-sello «Borrador · por validar» (`aprobado: false` en
-`src/org-chart/pdf-export/pdf-texts.config.ts`).
+**Estado (2-dic-2026): ningún texto está aprobado.** El PDF sigue mostrando los
+textos *actuales* con el sello «Borrador · por validar»
+(`src/org-chart/pdf-export/pdf-texts.config.ts`, `aprobado: false`). Los
+*propuestos* de esta tabla **no se han aplicado**: se aplican cuando usted los
+apruebe, uno por uno.
 
-**Criterio de redacción:**
-- solo se afirma lo que se desprende de la estructura o de los nombres
-  oficiales;
-- las cifras las ponen los indicadores, calculados de los datos.
+## Criterios
 
-**Contraste con datos reales.** Cada texto se cruzó con la estructura real de
-la versión vigente (versión 4, copia local del 2-dic-2026). Los casos en que
-el borrador **afirma algo que los datos no muestran** están marcados con ⚠ y
-tienen una redacción alternativa propuesta. No se aplicó ninguna: se revisan
-uno por uno.
+- Cada texto explica **la función** del área con lo que permiten afirmar:
+  - el nombre oficial del área;
+  - los cargos registrados de sus integrantes;
+  - las agrupaciones funcionales del catálogo `core.school`.
+- **No se deduce que una función no exista** porque no aparezca como equipo en
+  el organigrama: la jerarquía y las funciones son cosas distintas.
+- **Sin cifras en el texto**: las ponen los indicadores, que se calculan de
+  los datos.
+- **Qué hay que confirmar.** Lo que no está documentado institucionalmente se
+  marca con «Confirmar». Lo marcado como **inferencia** se desprende de los
+  cargos, pero no de un documento oficial.
 
-**Cómo aprobar un texto:**
-1. Reemplace `texto` en `pdf-texts.config.ts`.
-2. Cambie `aprobado: true`. El sello desaparece solo; no hay que tocar la
-   plantilla.
+**Fuentes** (versión vigente 4, copia local del 2-dic-2026):
+- **A:** nombre del área (`core.area`).
+- **C:** cargos de los integrantes (`core.role`).
+- **G:** agrupaciones funcionales (`core.school`).
+- **F:** etiquetas del frontend vigente.
+- **E:** estructura jerárquica.
 
 ## Textos por sección
 
-| # | Sección | Texto propuesto (vigente en el borrador) | Fuente usada | Pendiente de confirmar | Contraste con datos reales |
-|---|---|---|---|---|---|
-| 1 | Dirección General de Operaciones | Encabeza la estructura de Operaciones. De ella depende la Coordinación General, que articula las coordinaciones de la dirección y sus equipos. Este documento presenta su organización vigente y las personas que la integran. | Posición raíz del organigrama | Misión o propósito oficial de la dirección | Coherente: raíz con la Coordinación General y 8 coordinaciones |
-| 2 | Coordinación General de Operaciones | Enlace entre la Dirección General y las coordinaciones de Operaciones. Reúne en un solo punto la articulación de los equipos y cuenta con un equipo directo de apoyo a la gestión operativa. | Depende de la Dirección; de ella cuelgan las cabezas de coordinación | Funciones oficiales | Coherente: 8 coordinaciones a cargo y equipo directo de 4 analistas operativos |
-| 3 | B2B | Coordinación orientada a la atención de clientes institucionales y empresariales (modelo B2B, de organización a organización) dentro de la Dirección de Operaciones. | Sigla del área y cargo «Supervisor B2B» | **Alcance real**: la lectura de la sigla es una inferencia | Responsable con cargo «Supervisor B2B» y equipo de 4 |
-| 4 | Especializaciones | Coordinación a cargo de la operación de los programas de especialización dentro de la Dirección de Operaciones. | Nombre del área y cargo «Coordinador de Especializaciones» | Alcance | Coherente |
-| 5 | Fábrica y Desarrollo | Coordinación de la fábrica de contenidos y del desarrollo. Agrupa equipos especializados de desarrollo, análisis de contenido, marketing y producción. | Cargo «Coordinador de Fábrica de Contenido y Desarrollo» e iconos de equipos del frontend | Significado de **GIF**; nombres oficiales de los equipos | ⚠ Hoy hay **2 equipos con líder: Desarrollo y GIF**. No hay equipos de marketing ni de producción en la versión vigente. **Propuesta:** «Coordinación de la fábrica de contenidos y del desarrollo. Organiza su trabajo en los equipos de Desarrollo y GIF.» |
-| 6 | Homologaciones | Coordinación del servicio de homologaciones. Organiza su trabajo en equipos de homologaciones externas y de transferencias internas. | Nombre del área, cargo «Líder de Servicio» e iconos del frontend | Si existen esos dos equipos | ⚠ Hoy **no hay equipos con líder**: un responsable con un equipo directo de 13. **Propuesta:** «Coordinación del servicio de homologaciones dentro de la Dirección de Operaciones.» |
-| 7 | Operación Académica | Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un líder y un equipo propio; la coordinación dispone además de un equipo directo de análisis operativo. | Nombre del área, cargo del responsable y escuelas | Lista oficial de escuelas | ⚠ Las 5 escuelas tienen líder y equipo (correcto), pero el **equipo directo es 0**. **Propuesta:** «Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un coordinador y un equipo propio.» |
-| 8 | Prácticas | Coordinación de Desarrollo Profesional, responsable del área de Prácticas dentro de la Dirección de Operaciones. | Área «PRACTICAS» y cargo «Coordinador Desarrollo Profesional» | **Nombre visible** («Prácticas» o «Desarrollo Profesional») y alcance. El frontend usa «Desarrollo Profesional» como etiqueta del emblema; el PDF muestra el área | Coherente: responsable y equipo directo de 30 |
-| 9 | Proyección Social | Coordinación de Proyección Social dentro de la Dirección de Operaciones. | Solo el nombre del área | **Falta la descripción** | Coherente, pero sin contenido |
-| 10 | Saber Pro | Coordinación encargada de los asuntos relacionados con las pruebas Saber Pro dentro de la Dirección de Operaciones. | Área «SABER PRO» y cargo «Coordinador Pruebas Saber» | Alcance | Coherente: equipo de 10, la mayoría con cargos de competencias genéricas |
-| 11 | Anexo «Otras personas del organigrama» | Personas activas de la versión vigente del organigrama que no dependen de la Dirección ni de una coordinación, por ejemplo porque su jefe registrado está inactivo. Se incluyen para que el documento esté completo. | Regla del exportador | Si el anexo debe existir o si esos casos se corrigen en los datos | Con los datos reales **no aparece** (0 personas) |
-| — | Área sin texto configurado | «Descripción pendiente de redactar y validar.» | — | Texto para cualquier coordinación nueva | No aplica hoy (las 8 tienen texto) |
+| # | Nombre oficial (registro) | Texto actual | Problemas encontrados | Texto corregido propuesto | Fuente | Confirmar institucionalmente |
+|---|---|---|---|---|---|---|
+| 1 | DIRECCIÓN GENERAL DE OPERACIONES | Encabeza la estructura de Operaciones. De ella depende la Coordinación General, que articula las coordinaciones de la dirección y sus equipos. Este documento presenta su organización vigente y las personas que la integran. | Describe la posición jerárquica, no la función de la dirección. | Dirección que encabeza el área de Operaciones y orienta, a través de la Coordinación General, la gestión de sus coordinaciones y equipos. | A, E | Misión o propósito oficial de la dirección. |
+| 2 | COORDINACIÓN GENERAL DE OPERACIONES (cargo «Coordinador General Operaciones») | Enlace entre la Dirección General y las coordinaciones de Operaciones. Reúne en un solo punto la articulación de los equipos y cuenta con un equipo directo de apoyo a la gestión operativa. | Correcto, pero «reúne en un solo punto» es retórico. | Articula el trabajo de las coordinaciones de Operaciones entre sí y con la Dirección General, con el apoyo de un equipo de analistas operativos. | C («Analista operativo»), E | Funciones oficiales (p. ej. seguimiento, planeación). |
+| 3 | B2B | Coordinación orientada a la atención de clientes institucionales y empresariales (modelo B2B, de organización a organización) dentro de la Dirección de Operaciones. | La lectura «clientes institucionales y empresariales» es una **inferencia** de la sigla. Los cargos hablan de **vinculaciones**. | Coordinación que gestiona las vinculaciones con organizaciones (modelo B2B, de organización a organización) dentro de la Dirección de Operaciones. | A, C («Supervisor B2B», «Auxiliar gestor vinculaciones») | Qué se vincula (convenios, estudiantes, empresas) y el nombre visible: el frontend dice «Coordinación B2B». |
+| 4 | ESPECIALIZACIONES | Coordinación a cargo de la operación de los programas de especialización dentro de la Dirección de Operaciones. | Correcto pero genérico. | Coordinación responsable de la operación de los programas de especialización, con líderes de innovación y transformación educativa asignados a sus programas. | A, C («Líder de innovación y transformación edu. — esp. …», «Lite»), G | Significado de «LITE» (inferencia: Líder de Innovación y Transformación Educativa). Nombre visible: el frontend dice «Escuela de Especializaciones». |
+| 5 | FÁBRICA Y DESARROLLO (cargo «Coordinador de Fábrica Contenido y Desarrollo») | Coordinación de la fábrica de contenidos y del desarrollo. Agrupa equipos especializados de desarrollo, análisis de contenido, marketing y producción. | En la fase 4 propuse quitar «marketing y producción» por la estructura: **era un error**. El catálogo registra esas funciones (creación de contenidos académicos, diseño de contenido, producción audiovisual, datos, marketing, desarrollo). Hoy no hay personas activas en Marketing. | Coordinación que produce contenidos y soluciones digitales para la formación: creación y diseño de contenidos académicos, producción audiovisual, datos y desarrollo de software. | A, C (analistas de diseño, editores, realizadores, diseñadores UX/UI, desarrolladores), G | Si «marketing» sigue siendo función del área. Significado de «GIF». Si «para la formación» describe bien el alcance. |
+| 6 | HOMOLOGACIONES (líder: cargo «Líder de Servicio»; agrupación «SERVICIO») | Coordinación del servicio de homologaciones. Organiza su trabajo en equipos de homologaciones externas y de transferencias internas. | «Organiza en equipos» es una afirmación estructural que el organigrama no muestra (sin equipos con líder). Las **funciones** de homologaciones externas y transferencias internas pueden existir: el frontend tiene emblemas para ambas. | Coordinación del servicio de homologaciones, que atiende las homologaciones externas y las transferencias internas, con un equipo de gestión académica y de servicio. | A, C («Auxiliar administrativo de gestión académica», «Auxiliar de servicio», «Analista de servicio»), F (emblemas «Homologaciones Externas» y «Transferencias Internas») | Que ambas funciones sigan vigentes. Nombre visible: el frontend usa «Servicio» para su líder. |
+| 7 | OPERACIÓN ACADÉMICA | Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un líder y un equipo propio; la coordinación dispone además de un equipo directo de análisis operativo. | «Equipo directo de análisis operativo» no está en la estructura vigente (equipo directo 0). Además, la función de análisis puede existir en otra parte («Analista académica BE»). Debe confirmarse antes de afirmarla. | Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un coordinador y un equipo de líderes de innovación y transformación educativa. | A, C («Coordinador escuela …», «Lite», «Líder de innovación y transformación educativa»), G, E | Funciones oficiales de la coordinación. Significado de «LITE». Si existe un equipo o función de análisis operativo. |
+| 8 | PRÁCTICAS (cargo «Coordinador Desarrollo Profesional») | Coordinación de Desarrollo Profesional, responsable del área de Prácticas dentro de la Dirección de Operaciones. | No dice qué hace. | Coordinación de Desarrollo Profesional, responsable de la gestión de las prácticas: acompañamiento a los practicantes, gestión administrativa y apoyo laboral y psicosocial. | A, C («Facilitador de prácticas», «Auxiliar administrativo de prácticas», «Psicólogo organizacional», «Analista de apoyo laboral», «Analista de prácticas») | **Nombre visible** («Prácticas» o «Desarrollo Profesional»: el frontend usa la segunda). Si las prácticas son de estudiantes (**inferencia**). Si «psicosocial» describe bien la función de los psicólogos organizacionales. |
+| 9 | PROYECCIÓN SOCIAL | Coordinación de Proyección Social dentro de la Dirección de Operaciones. | No describe la función. | Coordinación que desarrolla la proyección social de la institución mediante proyectos de innovación social, alianzas y relacionamiento. | A, C («Gestor de proyección social», «Gestor innovación social», «Gestor alianzas y relacionamiento», «Analista de proyección social») | Alcance oficial (comunidad, extensión, responsabilidad social). |
+| 10 | SABER PRO (cargo «Coordinador Pruebas Saber») | Coordinación encargada de los asuntos relacionados con las pruebas Saber Pro dentro de la Dirección de Operaciones. | «Asuntos relacionados» es vago. Los cargos muestran la función con precisión. | Coordinación que prepara y acompaña el proceso de las pruebas Saber Pro, con profesionales por competencia (lectura crítica, razonamiento cuantitativo, competencias ciudadanas, comunicación e inglés) y análisis de datos y resultados. | A, C (un profesional por competencia, «Profesional en estadística», «Analista de datos», «Experto modelos evaluación pedagógica», «Experto calidad cumplimiento académico») | Si la preparación es de estudiantes (**inferencia**). Nombre visible: el frontend dice «Pruebas Saber». |
+| 11 | Anexo «Otras personas del organigrama» | Personas activas de la versión vigente del organigrama que no dependen de la Dirección ni de una coordinación, por ejemplo porque su jefe registrado está inactivo. Se incluyen para que el documento esté completo. | Con los datos reales no aparece (0 personas). | Sin cambios. | Regla del exportador | Si el anexo debe existir o si esos casos se corrigen en los datos. |
 
-## Otros textos fijos del documento (también por validar)
+## Textos fijos de la plantilla (también por validar)
 
-Están en la plantilla (`plantilla/js/paginas.js`), no en la configuración. Se
-heredaron del prototipo aprobado.
-
-| Ubicación | Texto | Pendiente |
+| Ubicación | Texto | Confirmar |
 |---|---|---|
-| Portada · antetítulo | «Documento institucional · Estructura vigente» | Confirmar «Documento institucional» |
+| Portada · antetítulo | «Documento institucional · Estructura vigente» | «Documento institucional» |
 | Portada · subtítulo | «Estructura organizacional, coordinaciones y personas que la integran.» | — |
-| Portada · clasificación | «Uso interno» | Confirmar la clasificación de la información |
+| Portada · clasificación | «Uso interno» | Clasificación de la información |
 | Índice | «El documento recorre la estructura de arriba hacia abajo: primero la Dirección, luego la Coordinación General y después cada coordinación con sus equipos.» | — |
-| Índice · pie | «Cada fila es un enlace a su página. El color y el icono identifican a cada unidad en todo el documento.» | — |
-| Guía «Cómo leer esta sección» | Bloques de equipo, marca «Líder» y sub-equipos | — |
+| Retrato sin foto | «Fotografía no disponible» (antes «Sin foto») | — |
 
-## Nombres de equipos (no son textos explicativos, pero también se ven)
+## Denominaciones pendientes de confirmación
 
-Salen de las mismas reglas de identidad del frontend vigente:
-- **Escuelas:** Escuela de Ingenierías, de Transversales, de Negocios, de Bellas
-  Artes y de Transformación Empresarial.
-- **Fábrica:** Desarrollo y GIF.
-- **Equipos sin regla:** el nombre se deriva del cargo o de la persona. Hoy
-  solo hay uno: el subequipo de Negocios encabezado por la persona 1093
-  (cargo «LITE»), que aparece como «Equipo de <nombre>». **Pendiente:**
-  confirmar si ese subequipo debe tener un nombre propio.
+No se adoptó ninguna. Los datos disponibles no permiten determinarlas con
+certeza.
+
+| Caso | Lo que muestra el PDF hoy | Lo que dicen los datos | Pendiente |
+|---|---|---|---|
+| Subequipo de Negocios (líder: persona 1093) | «Equipo de <nombre del líder>» | Líder con cargo «LITE», agrupación «NEGOCIOS»; su único integrante es «Auxiliar consultorio jurídico» | Nombre oficial del subequipo. Que el integrante sea del consultorio jurídico es un indicio, **no** una denominación. |
+| Equipo «GIF» (Fábrica) | «GIF» (etiqueta del frontend «Fábrica · GIF») | Líder con cargo «Líder de contenidos académicos» y agrupación «DATOS». Integrantes con cargos «GIF humanidades y transversales», «GIF publicidad», «GIF negocios y administración», «GIF matemáticas», «GIF multimedia» y analistas de diseño | Significado de «GIF» y nombre oficial (¿Contenidos Académicos? ¿GIF?). |
+| Equipo «Desarrollo» (Fábrica) | «Desarrollo» | Líder con cargo «Líder de desarrollo» y agrupación «DESARROLLO»; el frontend dice «Fábrica · Desarrollo» | Coherente; confirmar. |
+| Agrupaciones de Fábrica | El PDF agrupa por jerarquía (2 equipos con líder) | El catálogo agrupa por función (diseño 21, audiovisual 7, desarrollo 6, contenidos académicos 5, datos 1) | Si el PDF debe mostrar también las agrupaciones funcionales (decisión de diseño). |
+| Escuelas de Operación Académica | Escuela de Bellas Artes, de Ingenierías, de Negocios, de Transformación Empresarial y de Transversales (etiquetas del frontend) | Catálogo: «BELLAS ARTES», «INGENIERIA», «NEGOCIOS», «TRANSFORMACIÓN EMPRESARIAL», «TRANSVERSALES». El cargo de la persona 1079 dice «Coordinador escuela transformación negocios» | «Ingeniería» o «Ingenierías». Si Negocios se llama «Negocios» o «Transformación de Negocios». |
+| Coordinaciones con dos nombres | Nombre del área | Frontend: «Desarrollo Profesional» (Prácticas), «Escuela de Especializaciones», «Servicio» (líder de Homologaciones), «Pruebas Saber», «Coordinación B2B» | Nombre visible oficial de cada una. |
+| Cargo «LITE» | «Lite» (cargo tal cual) | 48 personas en Operación Académica y 9 en Especializaciones; en las mismas áreas existe «Líder de innovación y transformación educativa» | Si «LITE» es la sigla de ese cargo, para mostrarla expandida. No se cambió. |

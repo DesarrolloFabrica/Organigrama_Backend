@@ -487,3 +487,100 @@ exportadores pasan, las del PDF y las de HTML/Excel.
    PDF necesitaría recibir las etiquetas de posición.
 6. **Infraestructura.** Ver `docs/EXPORTADOR-PDF-INFRAESTRUCTURA.md`
    (recomendación: servicio de render separado).
+
+## 16. Fase 5 (2-dic-2026): refinamiento con datos reales
+
+### 16.1 Legibilidad sin recortes (regla general)
+
+- **Sin recortes por CSS.** Se quitaron los `line-clamp` y `text-overflow:
+  ellipsis` de la plantilla. Ningún nombre, cargo, equipo o descripción se
+  oculta con «…».
+- **Tarjetas** (`P.ajustarTextos`). Nombre y cargo se ajustan al alto
+  reservado bajo la foto (`--alto-texto`) reduciendo la letra por pasos
+  proporcionales, hasta los **mínimos legibles: nombre 7 pt y cargo 6 pt**.
+  Si aun así no caben, la tarjeta crece (`tarjeta--extendida`):
+  - en el flujo, crece su fila y la paginación medida pasa lo que no cabe a la
+    página de continuación;
+  - en las rejillas (Foco y Coordinación General), `P.reajustarRejillas`
+    reserva más alto de texto y recalcula la rejilla, con fotos algo menores.
+- **Otros textos:**
+  - lista lateral de equipos: hasta 2 líneas, mín. 6 pt (después, más líneas);
+  - lomos: 1 o 2 columnas, mín. 4,4 pt;
+  - descripción: 3 líneas, mín. 7,6 pt;
+  - pies y subtítulos de una línea: mín. 5 pt;
+  - lista «Cargos del equipo» (Foco): se compacta y, si hace falta, el retrato
+    se reduce manteniendo 4:5.
+- **Control de calidad** (`P.detectarDesbordes`). Al terminar la maquetación
+  revisa tres cosas: texto fuera de la caja que lo recorta (o de la página),
+  texto de una línea que no cabe y texto que invade el pie. El resultado viaja
+  como `avisosMaquetacion`: el log registra solo la cantidad y la herramienta
+  de datos reales guarda el detalle en la carpeta protegida.
+- **Prueba** `test/qa/pdf-export/probar-textos-extremos.cjs`:
+  - con nombres, cargos y nombres de escuela extremos: 0 avisos y 19 páginas;
+  - con un recorte reintroducido a propósito: el detector lo reporta.
+- **Defecto previo corregido.** En la fase 4, la lista «Cargos del equipo» de
+  Saber Pro invadía el pie de página.
+
+### 16.2 Fotografías
+
+**Origen de los 96 px.** El claim `picture` del ID token de Google Sign-In,
+que `ProfilePhotoSync` guarda al iniciar sesión. Google lo entrega con el
+sufijo `=s96-c`: la limitación es de la URL, no del almacenamiento ni del
+procesamiento. La optimización del PDF nunca amplía (`escala = min(1, …)`).
+
+**Mayor resolución.** La misma URL acepta otros sufijos de tamaño (`=s256-c`,
+`=s512-c`, `=s0` para el original):
+- mismo host ya autorizado, sin credenciales;
+- originales de 375 a 3072 px en la muestra;
+- **ojo**: si el original es menor que el tamaño pedido, Google lo amplía.
+
+**Opción implementada, desactivada por defecto** (`PDF_PHOTO_GOOGLE_VARIANTES`):
+- **Qué pide:** `=s256-c` para tarjetas y `=s0` (original, reducido a 720 px)
+  para retratos destacados.
+- **Restricciones:** sin redirecciones, mismo host, tope de bytes y firma de
+  imagen.
+- **Respaldo:** la foto actual ante cualquier fallo.
+- **Lo que no cambia:** las URL guardadas, el sistema de fotos y el frontend.
+
+**Prueba con el documento real:** 188 de 188 variantes obtenidas.
+
+| | Fotos actuales | Variantes |
+|---|---|---|
+| Peso del PDF | 3,53 MB | 5,32 MB |
+| Tiempo total | ~4–5 s | ~18 s (las variantes no usan la caché del sistema de fotos) |
+
+**Fotos manuales:** las 6 están entre las 194 personas con foto.
+- 601 y 1080 tienen URL relativa `/public/profile-photos`.
+- 1118, 1129, 1141 y 1154 no tienen URL.
+- Todas las sirve el índice verificado por SHA256.
+
+**Sin foto:**
+- **Director (1144).** Su URL guardada apunta a un recurso estático del
+  **frontend** (`organigrama-frontend-…run.app/img/…`), que no está en la lista
+  de destinos permitidos. El mapa sí la muestra, porque el proveedor de fotos
+  subidas la descarga sin esa lista.
+- **Persona 1893.** Nunca inició sesión: no tiene foto en ningún proveedor.
+
+**Retratos destacados sin foto.** Ahora muestran el emblema de su sección como
+marca de agua, las iniciales y «Fotografía no disponible». No se genera
+ninguna imagen de la persona.
+
+**Alternativas para el Director (no aplicadas; requieren autorización):**
+1. **Recomendada:** registrar su foto como **foto manual**, en el bucket
+   privado con inventario SHA256 (`docs/FOTOS-MANUALES.md` §7).
+2. Que la persona la suba desde su perfil.
+3. Agregar **solo** el host exacto del frontend a `PDF_PHOTO_ALLOWED_HOSTS`.
+   No es recomendable: la compilación del frontend no es un repositorio de
+   fotos, y el PDF dependería de sus despliegues.
+
+### 16.3 Vista de lectura
+
+La herramienta genera, junto a cada PDF, `….vista.html`: el mismo documento
+con la experiencia aprobada en el prototipo.
+- Páginas al 96 % del ancho, con escala por `zoom` (proporción A4 intacta).
+- Scroll vertical.
+- Sin cabecera ni barras.
+- Índice funcional.
+- Al imprimir vuelve a escala 1.
+
+Es una vista de revisión: no forma parte del producto.
