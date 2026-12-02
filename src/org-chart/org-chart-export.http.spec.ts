@@ -9,7 +9,11 @@
  * script org:grant-directory-export, para probar concesión y revocación de
  * extremo a extremo. Todos los datos son sintéticos.
  */
-import { INestApplication, Logger } from '@nestjs/common';
+import {
+  INestApplication,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -42,10 +46,13 @@ import { OrgChartVideoService } from './video/org-chart-video.service';
 import { OrgChartVideoStreamService } from './video/org-chart-video-stream.service';
 import { OrgChartChangeTokenService } from './org-chart-change-token.service';
 import { OrgChartVersionReadPlanInterceptor } from './org-chart-version-read-plan.interceptor';
+import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
+import { PdfRenderError } from './pdf-export/pdf-renderer.service';
 
 const JWT_SECRET = 'jwt-secreto-solo-para-pruebas';
 const HTML = 'ORG_DIRECTORY_EXPORT_HTML';
 const XLS = 'ORG_DIRECTORY_EXPORT_XLS';
+const PDF = 'ORG_DIRECTORY_EXPORT_PDF';
 const LEGACY = ['ORG_ADMIN', 'ORG_READ_ALL', 'ORG_CONTACT_READ_ALL'];
 
 /** Persona sintética que usa la app (id de core.person). */
@@ -54,6 +61,7 @@ const USER = { id: '500', email: 'usuario.sintetico@example.test' };
 const HTML_PATH = '/api/org-chart/export/html';
 const XLS_PATH = '/api/org-chart/export/directory';
 const PERMS_PATH = '/api/org-chart/export/permissions';
+const PDF_PATH = '/api/org-chart/export/pdf';
 
 /** Filas sintéticas del informe (lo que devolvería la consulta del directorio). */
 const REPORT_ROWS = [
@@ -100,6 +108,11 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
     getVersionById: jest.Mock;
   };
   let logged: string[];
+  /**
+   * Doble del generador PDF: Chromium se prueba en test/qa/pdf-export. Aquí
+   * importa la cadena HTTP → permiso → misma lectura → auditoría.
+   */
+  let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };
 
   const token = (session: Partial<JwtPayload> = {}) =>
     jwt.sign({
@@ -168,6 +181,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
       },
     };
     const unused = {};
+    pdfExport = { conTurno: jest.fn(), generar: jest.fn() };
 
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({ secret: JWT_SECRET })],
@@ -215,6 +229,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
         { provide: OrgChartVideoService, useValue: unused },
         { provide: OrgChartVideoStreamService, useValue: unused },
         { provide: OrgChartChangeTokenService, useValue: unused },
+        { provide: OrgChartPdfExportService, useValue: pdfExport },
       ],
     }).compile();
 
@@ -248,6 +263,18 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
       name: 'Versión sintética',
       is_active: true,
     });
+    pdfExport.conTurno
+      .mockReset()
+      .mockImplementation((trabajo: () => Promise<unknown>) => trabajo());
+    pdfExport.generar
+      .mockReset()
+      .mockImplementation((entrada: { personas: unknown[] }) =>
+        Promise.resolve({
+          buffer: Buffer.from('%PDF-1.4 sintético'),
+          personas: entrada.personas.length,
+          stats: {},
+        }),
+      );
     logged = [];
     for (const level of ['log', 'warn', 'error'] as const) {
       jest
@@ -272,7 +299,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
   };
 
   it('anónimo → 401 en los tres endpoints, sin consultar permisos ni datos', async () => {
-    for (const path of [HTML_PATH, XLS_PATH, PERMS_PATH]) {
+    for (const path of [HTML_PATH, XLS_PATH, PDF_PATH, PERMS_PATH]) {
       await get(path).expect(401);
     }
     const forged = new JwtService({ secret: 'otro-secreto' }).sign({
@@ -414,7 +441,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
     await get(HTML_PATH, stale).expect(403);
     await expectDownload(XLS_PATH, stale);
     const perms = await get(PERMS_PATH, stale).expect(200);
-    expect(perms.body).toEqual({ html: false, xls: true });
+    expect(perms.body).toEqual({ html: false, xls: true, pdf: false });
   });
 
   it('códigos de exportación en el JWT sin respaldo en BD → 403', async () => {
@@ -428,7 +455,8 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
     await get(HTML_PATH, admin).expect(403);
     await get(XLS_PATH, admin).expect(403);
     const perms = await get(PERMS_PATH, admin).expect(200);
-    expect(perms.body).toEqual({ html: false, xls: false });
+    expect(perms.body).toEqual({ html: false, xls: false, pdf: false });
+    await get(PDF_PATH, admin).expect(403);
   });
 
   it('permisos concedidos y revocados con la lógica del script', async () => {
@@ -445,6 +473,93 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
     expect((await script({ format: 'both', revoke: true })).exitCode).toBe(0);
     await get(HTML_PATH, session).expect(403);
     await get(XLS_PATH, session).expect(403);
+  });
+
+  describe('PDF', () => {
+    it('sin ORG_DIRECTORY_EXPORT_PDF (aunque tenga HTML y Excel) → 403 JSON, DENIED, sin lectura ni motor', async () => {
+      db.grant(USER.id, HTML, XLS);
+      const res = await get(PDF_PATH, token({ permissions: [PDF] })).expect(
+        403,
+      );
+      expect(res.headers['content-type']).toMatch(/application\/json/);
+      expect(res.headers['content-disposition']).toBeUndefined();
+      expect(res.body).toMatchObject({
+        code: 'DIRECTORY_EXPORT_FORBIDDEN',
+        format: 'pdf',
+      });
+      expect(reportQueries).toBe(0);
+      expect(pdfExport.conTurno).not.toHaveBeenCalled();
+      expect(db.audit.map((a) => [a.export_format, a.result])).toEqual([
+        ['pdf', 'DENIED'],
+      ]);
+    });
+
+    it('solo PDF → descarga application/pdf auditada SUCCESS; HTML y Excel 403', async () => {
+      db.grant(USER.id, PDF);
+      const res = await expectDownload(PDF_PATH, token());
+      expect(res.headers['content-type']).toMatch(/application\/pdf/);
+      expect(res.headers['content-disposition']).toMatch(
+        /filename="organigrama-\d{4}-\d{2}-\d{2}\.pdf"/,
+      );
+      await get(HTML_PATH, token()).expect(403);
+      await get(XLS_PATH, token()).expect(403);
+      const perms = await get(PERMS_PATH, token()).expect(200);
+      expect(perms.body).toEqual({ html: false, xls: false, pdf: true });
+      expect(db.audit.find((a) => a.export_format === 'pdf')).toMatchObject({
+        result: 'SUCCESS',
+        version_id: '4',
+        row_count: 2,
+      });
+    });
+
+    it('motor ocupado → 503 PDF_BUSY JSON auditado ERROR, sin lectura ni archivo', async () => {
+      db.grant(USER.id, PDF);
+      pdfExport.conTurno.mockRejectedValue(
+        new ServiceUnavailableException({
+          message: 'ocupado',
+          code: 'PDF_BUSY',
+        }),
+      );
+      const res = await get(PDF_PATH, token()).expect(503);
+      expect(res.body).toMatchObject({ code: 'PDF_BUSY' });
+      expect(res.headers['content-disposition']).toBeUndefined();
+      expect(reportQueries).toBe(0);
+      expect(
+        db.audit.map((a) => [a.export_format, a.result, a.error_code]),
+      ).toEqual([['pdf', 'ERROR', 'PDF_BUSY']]);
+    });
+
+    it('fallo del motor → 503 con código, sin detalles internos, auditado', async () => {
+      db.grant(USER.id, PDF);
+      pdfExport.generar.mockRejectedValue(
+        new PdfRenderError('PDF_TIMEOUT', 'C:\\ruta\\interna'),
+      );
+      const res = await get(PDF_PATH, token()).expect(503);
+      expect(res.body).toMatchObject({ code: 'PDF_TIMEOUT' });
+      expect(JSON.stringify(res.body)).not.toContain('ruta');
+      expect(
+        db.audit.map((a) => [a.export_format, a.result, a.error_code]),
+      ).toEqual([['pdf', 'ERROR', 'PDF_TIMEOUT']]);
+    });
+
+    it('si no se puede escribir la auditoría, el PDF no sale (503)', async () => {
+      db.grant(USER.id, PDF);
+      db.failAuditWrites = true;
+      const res = await get(PDF_PATH, token()).expect(503);
+      expect(res.headers['content-disposition']).toBeUndefined();
+    });
+
+    it('concesión y revocación con el script (--format=pdf; both no lo toca)', async () => {
+      const session = token();
+      expect((await script({ format: 'both' })).exitCode).toBe(0);
+      await get(PDF_PATH, session).expect(403);
+      expect((await script({ format: 'pdf' })).exitCode).toBe(0);
+      await expectDownload(PDF_PATH, session);
+      expect((await script({ format: 'both', revoke: true })).exitCode).toBe(0);
+      await expectDownload(PDF_PATH, session);
+      expect((await script({ format: 'pdf', revoke: true })).exitCode).toBe(0);
+      await get(PDF_PATH, session).expect(403);
+    });
   });
 
   it('compatibilidad: los permisos anteriores siguen cargándose igual', async () => {

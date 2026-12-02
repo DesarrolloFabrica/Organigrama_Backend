@@ -74,10 +74,14 @@ import { OrgChartPhotosModule } from './photos/org-chart-photos.module';
 import { ProfileModule } from '../profile/profile.module';
 import { PermissionsModule } from '../permissions/permissions.module';
 import { OrgChartDirectoryExportAuditService } from './org-chart-directory-export-audit.service';
+import { OrgChartPdfExportModule } from './pdf-export/org-chart-pdf-export.module';
 
 @Module({
   imports: [
     forwardRef(() => ProfileModule),
+
+    // Exportador PDF (motor Chromium, plantilla y fotos incrustadas).
+    OrgChartPdfExportModule,
 
     PermissionsModule,
 

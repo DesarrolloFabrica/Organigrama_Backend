@@ -38,6 +38,8 @@ import { ProfilePhotoLookupService } from './profile-photo-lookup.service';
     SessionGoogleLoginPhotoProvider,
   ],
   exports: [
+    // El exportador PDF reutiliza el mismo servicio de fotos (sin cambios de comportamiento).
+    OrgChartPhotoService,
     PhotoUrlBuilder,
     PhotoCacheService,
     ProfilePhotoLookupService,

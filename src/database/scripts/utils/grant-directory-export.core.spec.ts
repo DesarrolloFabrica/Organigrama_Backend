@@ -10,6 +10,7 @@ import {
 const EMAIL = 'persona.sintetica@example.test';
 const HTML = 'ORG_DIRECTORY_EXPORT_HTML';
 const XLS = 'ORG_DIRECTORY_EXPORT_XLS';
+const PDF = 'ORG_DIRECTORY_EXPORT_PDF';
 
 function setup() {
   const db = new InMemoryPermissionDb([
@@ -62,7 +63,7 @@ describe('parseGrantDirectoryExportArgs', () => {
     [['a@b.co', 'c@d.co', '--format=html'], 'exactamente un correo'],
     [['no-es-correo', '--format=html'], 'formato válido'],
     [['a@b.co'], 'Falta --format'],
-    [['a@b.co', '--format=pdf'], 'html, xls o both'],
+    [['a@b.co', '--format=docx'], 'html, xls, pdf, both o all'],
     [['a@b.co', '--format=html', '--format=xls'], 'una vez'],
     [['a@b.co', '--format=html', '--force'], 'Opción desconocida'],
   ])('rechaza %j', (argv, message) => {
@@ -76,7 +77,9 @@ describe('runGrantDirectoryExport', () => {
   it.each([
     ['html', [HTML]],
     ['xls', [XLS]],
+    ['pdf', [PDF]],
     ['both', [HTML, XLS]],
+    ['all', [HTML, XLS, PDF]],
   ] as const)('concede --format=%s', async (format, expected) => {
     const { db, run } = setup();
     const outcome = await run({ format });
@@ -123,6 +126,23 @@ describe('runGrantDirectoryExport', () => {
     expect(db.codesOf('501')).toEqual(
       ['ORG_ADMIN', 'ORG_CONTACT_READ_ALL', 'ORG_READ_ALL', HTML].sort(),
     );
+  });
+
+  it('--format=both (histórico) no concede ni revoca el PDF', async () => {
+    const { db, run } = setup();
+    db.grant('501', PDF);
+    await run({ format: 'both' });
+    expect(db.codesOf('501')).toEqual([HTML, PDF, XLS].sort());
+    await run({ format: 'both', revoke: true });
+    expect(db.codesOf('501')).toEqual([PDF]);
+  });
+
+  it('--format=pdf --revoke quita solo el PDF', async () => {
+    const { db, run } = setup();
+    db.grant('501', HTML, XLS, PDF, 'ORG_ADMIN');
+    const outcome = await run({ format: 'pdf', revoke: true });
+    expect(outcome).toMatchObject({ exitCode: 0, changed: [PDF] });
+    expect(db.codesOf('501')).toEqual(['ORG_ADMIN', HTML, XLS].sort());
   });
 
   it('--revoke sobre un permiso inexistente no hace nada', async () => {

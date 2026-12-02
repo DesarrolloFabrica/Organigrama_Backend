@@ -17,11 +17,14 @@ import {
   type OrgChartVersionReadPlan,
 } from './org-chart-version-read-plan';
 import type { OrgViewerContext } from './org-viewer-context';
+import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
+import { PdfRenderError } from './pdf-export/pdf-renderer.service';
 
 /** Todos los datos son sintéticos: ningún nombre/correo/documento es real. */
 const AUTHORIZED = 'exportador.sintetico@example.test';
 const HTML = 'ORG_DIRECTORY_EXPORT_HTML';
 const XLS = 'ORG_DIRECTORY_EXPORT_XLS';
+const PDF = 'ORG_DIRECTORY_EXPORT_PDF';
 
 function exportViewer(
   eduEmail: string | null,
@@ -131,6 +134,8 @@ describe('OrgChartDirectoryExportService', () => {
   };
   let audit: { record: jest.Mock; recordBestEffort: jest.Mock };
   let orgChartService: { getRoleNameOverridesForVersion: jest.Mock };
+  /** Doble del generador PDF (Chromium se prueba aparte, en test/qa/pdf-export). */
+  let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };
   let granted: string[];
   let rows: Record<string, unknown>[];
   let overrides: RoleNameOverrides;
@@ -219,6 +224,20 @@ describe('OrgChartDirectoryExportService', () => {
       record: jest.fn().mockResolvedValue(undefined),
       recordBestEffort: jest.fn().mockResolvedValue(undefined),
     };
+    pdfExport = {
+      conTurno: jest.fn((trabajo: () => Promise<unknown>) => {
+        steps.push('turno pdf');
+        return trabajo();
+      }),
+      generar: jest.fn((entrada: { personas: unknown[] }) => {
+        steps.push('generar pdf');
+        return Promise.resolve({
+          buffer: Buffer.from('%PDF-1.4 sintético'),
+          personas: entrada.personas.length,
+          stats: {},
+        });
+      }),
+    };
 
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -227,6 +246,7 @@ describe('OrgChartDirectoryExportService', () => {
         { provide: OrgChartService, useValue: orgChartService },
         { provide: PersonPermissionService, useValue: permissionService },
         { provide: OrgChartDirectoryExportAuditService, useValue: audit },
+        { provide: OrgChartPdfExportService, useValue: pdfExport },
         { provide: getDataSourceToken(), useValue: dataSource },
         { provide: DataSource, useValue: dataSource },
       ],
@@ -325,7 +345,170 @@ describe('OrgChartDirectoryExportService', () => {
       granted = [XLS];
       await expect(
         service.getExportPermissions(exportViewer(AUTHORIZED)),
-      ).resolves.toEqual({ html: false, xls: true });
+      ).resolves.toEqual({ html: false, xls: true, pdf: false });
+    });
+  });
+
+  describe('PDF (permiso independiente, misma lectura y auditoría)', () => {
+    it('consulta solo ORG_DIRECTORY_EXPORT_PDF en PostgreSQL', async () => {
+      granted = [PDF];
+      await service.exportActivePdf(exportViewer(AUTHORIZED));
+      expect(
+        permissionService.getPersistedPermissionCodes,
+      ).toHaveBeenCalledWith('100', [PDF]);
+    });
+
+    it.each([[[HTML, XLS]], [[]], [['ORG_ADMIN', 'ORG_READ_ALL']]] as const)(
+      'con permisos %j → 403, DENIED y sin turno ni lectura',
+      async (perms) => {
+        granted = [...perms];
+        await expect(
+          service.exportActivePdf(exportViewer(AUTHORIZED, [PDF])),
+        ).rejects.toThrow(ForbiddenException);
+        expect(pdfExport.conTurno).not.toHaveBeenCalled();
+        expect(dataSource.query).not.toHaveBeenCalled();
+        expect(audit.recordBestEffort).toHaveBeenCalledWith({
+          personId: '100',
+          format: 'pdf',
+          result: 'DENIED',
+          errorCode: 'FORBIDDEN',
+        });
+      },
+    );
+
+    it('el permiso PDF no habilita HTML ni Excel', async () => {
+      granted = [PDF];
+      await expect(
+        service.exportActiveHtml(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.exportActiveDirectory(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.getExportPermissions(exportViewer(AUTHORIZED)),
+      ).resolves.toEqual({ html: false, xls: false, pdf: true });
+    });
+
+    it('turno → misma instantánea de solo lectura que Excel/HTML → generación', async () => {
+      granted = [PDF];
+      await service.exportActivePdf(exportViewer(AUTHORIZED));
+      expect(steps).toEqual([
+        'turno pdf',
+        'connect',
+        'start REPEATABLE READ',
+        'SET TRANSACTION READ ONLY',
+        'directorio',
+        'overrides',
+        'commit',
+        'release',
+        'generar pdf',
+      ]);
+    });
+
+    it('registra SUCCESS (versión y filas) y entrega organigrama-AAAA-MM-DD.pdf', async () => {
+      granted = [PDF];
+      jest.useFakeTimers({ now: new Date('2026-11-24T01:30:00Z') });
+      try {
+        const file = await service.exportActivePdf(exportViewer(AUTHORIZED));
+        expect(file.filename).toBe('organigrama-2026-11-23.pdf');
+        expect(file.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(audit.record).toHaveBeenCalledWith({
+        personId: '100',
+        format: 'pdf',
+        result: 'SUCCESS',
+        versionId: '7',
+        rowCount: 1,
+      });
+    });
+
+    it('al generador solo llegan id, nombre, cargo, área y escuela (sin cédula, correos ni teléfonos)', async () => {
+      granted = [PDF];
+      rows = rows.map((r) => ({
+        ...r,
+        photo_url: '/fotos/10.jpg',
+        phone: '3000000001',
+      }));
+      await service.exportActivePdf(exportViewer(AUTHORIZED));
+      const [[entrada]] = pdfExport.generar.mock.calls as [
+        [
+          {
+            personas: Record<string, unknown>[];
+            photoUrlById: Map<string, string | null>;
+          },
+        ],
+      ];
+      expect(Object.keys(entrada.personas[0]).sort()).toEqual(
+        ['areaName', 'fullName', 'personId', 'roleName', 'schoolName'].sort(),
+      );
+      expect(entrada.photoUrlById.get('10')).toBe('/fotos/10.jpg');
+      const serialized = JSON.stringify(entrada.personas);
+      for (const pii of ['0000000001', 'uno@example.test', '3000000001']) {
+        expect(serialized).not.toContain(pii);
+      }
+    });
+
+    it.each([
+      'PDF_TIMEOUT',
+      'PDF_BROWSER_UNAVAILABLE',
+      'PDF_LAYOUT_FAILED',
+      'PDF_RENDER_FAILED',
+    ] as const)(
+      'fallo del motor %s → 503 con código, ERROR auditado y sin archivo',
+      async (codigo) => {
+        granted = [PDF];
+        pdfExport.generar.mockRejectedValue(
+          new PdfRenderError(codigo, 'detalle técnico interno'),
+        );
+        const error = await service
+          .exportActivePdf(exportViewer(AUTHORIZED))
+          .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ServiceUnavailableException);
+        const cuerpo = JSON.stringify(
+          (error as ServiceUnavailableException).getResponse(),
+        );
+        expect(cuerpo).toContain(codigo);
+        expect(cuerpo).not.toContain('detalle técnico interno');
+        expect(audit.record).not.toHaveBeenCalled();
+        expect(audit.recordBestEffort).toHaveBeenCalledWith({
+          personId: '100',
+          format: 'pdf',
+          result: 'ERROR',
+          errorCode: codigo,
+        });
+      },
+    );
+
+    it('generador ocupado → 503 PDF_BUSY auditado, sin abrir la instantánea', async () => {
+      granted = [PDF];
+      pdfExport.conTurno.mockRejectedValue(
+        new ServiceUnavailableException({
+          message: 'ocupado',
+          code: 'PDF_BUSY',
+        }),
+      );
+      await expect(
+        service.exportActivePdf(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(runners).toHaveLength(0);
+      expect(pdfExport.generar).not.toHaveBeenCalled();
+      expect(audit.recordBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          format: 'pdf',
+          result: 'ERROR',
+          errorCode: 'PDF_BUSY',
+        }),
+      );
+    });
+
+    it('si no se puede registrar SUCCESS, el PDF no se entrega (503)', async () => {
+      granted = [PDF];
+      audit.record.mockRejectedValue(new Error('check constraint'));
+      await expect(
+        service.exportActivePdf(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ServiceUnavailableException);
     });
   });
 

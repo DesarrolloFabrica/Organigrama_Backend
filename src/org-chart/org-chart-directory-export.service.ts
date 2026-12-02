@@ -51,6 +51,8 @@ import {
   type CoordinationPlacement,
 } from './org-chart-directory-coordinations';
 import { ORG_CHART_ROOT_PERSON_ID } from './photos/photo.config';
+import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
+import { PdfRenderError } from './pdf-export/pdf-renderer.service';
 
 type DirectoryQueryRow = {
   person_id: string;
@@ -214,6 +216,7 @@ export class OrgChartDirectoryExportService {
     private readonly orgChartService: OrgChartService,
     private readonly permissionService: PersonPermissionService,
     private readonly audit: OrgChartDirectoryExportAuditService,
+    private readonly pdfExport: OrgChartPdfExportService,
   ) {}
 
   /**
@@ -290,6 +293,7 @@ export class OrgChartDirectoryExportService {
     return {
       html: granted.includes(DIRECTORY_EXPORT_PERMISSION.html),
       xls: granted.includes(DIRECTORY_EXPORT_PERMISSION.xls),
+      pdf: granted.includes(DIRECTORY_EXPORT_PERMISSION.pdf),
     };
   }
 
@@ -313,6 +317,23 @@ export class OrgChartDirectoryExportService {
   }> {
     return this.runAuditedExport(viewer, 'html', () =>
       this.buildHtmlFile(viewer),
+    );
+  }
+
+  /**
+   * PDF del organigrama activo (portada, índice, Dirección, Coordinación
+   * General y una sección por coordinación, con fotografías incrustadas).
+   * Mismo permiso por formato, misma auditoría fail-closed y misma lectura
+   * (instantánea REPEATABLE READ) que el Excel y el HTML.
+   */
+  async exportActivePdf(viewer: OrgViewerContext): Promise<{
+    filename: string;
+    buffer: Buffer;
+    versionId: string;
+    rowCount: number;
+  }> {
+    return this.runAuditedExport(viewer, 'pdf', () =>
+      this.buildPdfFile(viewer),
     );
   }
 
@@ -342,7 +363,7 @@ export class OrgChartDirectoryExportService {
         personId,
         format,
         result: 'ERROR',
-        errorCode: 'GENERATION_FAILED',
+        errorCode: auditErrorCode(error),
       });
       throw error;
     }
@@ -481,6 +502,66 @@ export class OrgChartDirectoryExportService {
       versionId,
       rowCount: people.length,
     };
+  }
+
+  private async buildPdfFile(viewer: OrgViewerContext): Promise<{
+    filename: string;
+    buffer: Buffer;
+    versionId: string;
+    rowCount: number;
+  }> {
+    // El turno del generador se toma ANTES de leer: con la cola llena se
+    // responde 503 PDF_BUSY sin abrir la instantánea ni descargar fotos.
+    return this.pdfExport.conTurno(() => this.buildPdfFileConTurno(viewer));
+  }
+
+  private async buildPdfFileConTurno(viewer: OrgViewerContext): Promise<{
+    filename: string;
+    buffer: Buffer;
+    versionId: string;
+    rowCount: number;
+  }> {
+    // Lectura: la MISMA del Excel y el HTML (una instantánea, sin consultas propias).
+    const { people, placements, versionLabel, versionId } =
+      await this.loadActiveDirectoryPeople(viewer);
+    const photoUrlById = new Map<string, string | null>();
+    for (const { row } of people) {
+      photoUrlById.set(text(row.person_id), text(row.photo_url) || null);
+    }
+    try {
+      const { buffer, personas } = await this.pdfExport.generar({
+        personas: people.map(({ row, resolved }) => ({
+          personId: text(row.person_id),
+          fullName: text(row.full_name),
+          roleName: text(resolved.roleName),
+          areaName: text(row.area_name),
+          schoolName: text(row.school_name),
+        })),
+        placements,
+        rootPersonId: ORG_CHART_ROOT_PERSON_ID,
+        versionLabel,
+        photoUrlById,
+      });
+      return {
+        filename: `organigrama-${directoryExportDateStamp()}.pdf`,
+        buffer,
+        versionId,
+        rowCount: personas,
+      };
+    } catch (error) {
+      if (error instanceof PdfRenderError) {
+        // 503 con mensaje claro; el código técnico queda en la auditoría.
+        throw Object.assign(
+          new ServiceUnavailableException({
+            message:
+              'No se pudo generar el PDF en este momento. Intenta de nuevo.',
+            code: error.codigoAuditoria,
+          }),
+          { codigoAuditoria: error.codigoAuditoria },
+        );
+      }
+      throw error;
+    }
   }
 
   private async loadPresentation(viewer: OrgViewerContext): Promise<{
@@ -640,6 +721,22 @@ export class OrgChartDirectoryExportService {
       await runner.release();
     }
   }
+}
+
+/**
+ * Código técnico corto para la auditoría de un fallo de generación: el del
+ * motor PDF (PDF_TIMEOUT, PDF_BUSY, …) si lo trae; si no, GENERATION_FAILED
+ * (el valor de siempre para HTML y Excel).
+ */
+function auditErrorCode(error: unknown): string {
+  const propio = (error as { codigoAuditoria?: unknown })?.codigoAuditoria;
+  if (typeof propio === 'string' && /^[A-Z0-9_]{1,60}$/.test(propio))
+    return propio;
+  const respuesta = (error as { getResponse?: () => unknown })?.getResponse?.();
+  const code = (respuesta as { code?: unknown } | undefined)?.code;
+  if (typeof code === 'string' && /^PDF_[A-Z0-9_]{1,56}$/.test(code))
+    return code;
+  return 'GENERATION_FAILED';
 }
 
 const FRONTEND_PUBLIC_FALLBACK =

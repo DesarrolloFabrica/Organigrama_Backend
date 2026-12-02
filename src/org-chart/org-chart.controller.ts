@@ -221,6 +221,24 @@ export class OrgChartController {
   }
 
   /**
+   * PDF del organigrama vigente (A4 horizontal, fotografías incrustadas,
+   * índice con enlaces internos). Exige ORG_DIRECTORY_EXPORT_PDF vigente en
+   * core.person_permission; misma auditoría fail-closed que HTML y Excel.
+   * 503 si el generador está ocupado o el motor falla (sin archivo parcial).
+   */
+  @Get('export/pdf')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
+  async exportActivePdf(@Req() req: Request): Promise<StreamableFile> {
+    const file = await this.directoryExportService.exportActivePdf(
+      buildOrgViewerContext(req),
+    );
+    return new StreamableFile(file.buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${file.filename}"`,
+    });
+  }
+
+  /**
    * Lista las vacantes desde el schema externo `vacancies` (solo lectura).
    *
    * Devuelve un DTO limpio para el frontend, enriquecido con nombres de core

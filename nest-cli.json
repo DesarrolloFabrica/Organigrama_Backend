@@ -9,6 +9,11 @@
         "include": "mc-pipeline/catalog/**/*.json",
         "outDir": "dist/src",
         "watchAssets": true
+      },
+      {
+        "include": "org-chart/pdf-export/plantilla/**/*",
+        "outDir": "dist",
+        "watchAssets": true
       }
     ]
   }

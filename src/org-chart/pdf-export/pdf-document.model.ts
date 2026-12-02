@@ -1,0 +1,135 @@
+/**
+ * Modelo del documento PDF: lo que el servidor entrega a la plantilla.
+ *
+ * Frontera entre DATOS y DISEÑO:
+ * - El servidor (pdf-structure.builder.ts) calcula la estructura completa:
+ *   Dirección, Coordinación General, coordinaciones, equipos, sub-equipos e
+ *   indicadores. Nada de esto se calcula en el navegador.
+ * - La plantilla (plantilla/maquetador.js, ejecutada por Chromium) solo
+ *   compone páginas, mide y pagina. Su forma de datos es la del prototipo
+ *   aprobado (`_integracion/prototipo-pdf/js/estructura.js`).
+ *
+ * Sin datos personales innecesarios: solo id interno, nombre, cargo y si tiene
+ * fotografía. Ni cédula, ni correos, ni teléfonos.
+ */
+
+/** Persona tal como aparece en el documento. */
+export type PdfPersona = {
+  /** core.person.id; también es la clave de su foto en `fotos`. */
+  id: string;
+  nombre: string;
+  /** Cargo vigente resuelto (overrides incluidos), en el texto de la BD. */
+  cargo: string;
+  /** true si la persona tiene una fotografía incrustada en `fotos`. */
+  foto: boolean;
+};
+
+/** Identidad visual de una sección (Dirección, CG, coordinación o anexo). */
+export type PdfSeccion = {
+  nombre: string;
+  corto: string;
+  /** Clave de `recursos.iconos` ('' = sin icono: monograma). */
+  icono: string;
+  /** Color oficial #rrggbb (medido en el icono). */
+  color: string;
+};
+
+/** Equipo con líder (recursivo: sub-equipos). */
+export type PdfEquipo = {
+  lider: PdfPersona;
+  nombre: string;
+  icono: string;
+  color: string;
+  /** Subordinados directos del líder SIN personas a cargo. */
+  miembros: PdfPersona[];
+  /** Subordinados directos del líder CON personas a cargo. */
+  subequipos: PdfEquipo[];
+  /** Personas del equipo completo (líder + toda su estructura), sin repetir. */
+  total: number;
+  /** 1 = equipo de la coordinación, 2 = sub-equipo, … */
+  nivel: number;
+};
+
+export type PdfCoordinacion = {
+  /** Clave estable de la sección (p. ej. «operacionAcademica»). */
+  clave: string;
+  seccion: PdfSeccion;
+  area: string;
+  /** Responsable (cabeza); null si la cabeza no es una persona elegible. */
+  responsable: PdfPersona | null;
+  /** Subordinados directos del responsable sin personas a cargo. */
+  staff: PdfPersona[];
+  equipos: PdfEquipo[];
+  /** Personas de TODA la estructura (responsable incluido), sin repetir. */
+  personas: number;
+  /** Equipos con líder en todos los niveles (equipos + sub-equipos). */
+  numEquipos: number;
+  /** Profundidad de la estructura (responsable = 1). */
+  niveles: number;
+};
+
+export type PdfDocumentModel = {
+  version: string;
+  /** Fecha de generación en palabras («1 de diciembre de 2026»). */
+  fecha: string;
+  /** Fecha corta para el pie («01-dic-2026»). */
+  fechaCorta: string;
+  /** Personas distintas que aparecen en el documento. */
+  total: number;
+  /** Profundidad máxima del organigrama desde la raíz. */
+  niveles: number;
+  /** Equipos con líder de todas las coordinaciones. */
+  equiposTotal: number;
+  direccion: {
+    clave: 'direccion';
+    seccion: PdfSeccion;
+    responsable: PdfPersona | null;
+    personas: number;
+  };
+  coordinacionGeneral: {
+    clave: 'coordinacionGeneral';
+    seccion: PdfSeccion;
+    responsable: PdfPersona;
+    /** Equipo de la Coordinación General (región de Dirección bajo la CG). */
+    equipo: PdfPersona[];
+    /** Personas de la Dirección que no dependen de la CG ni son la raíz. */
+    directosDireccion: PdfPersona[];
+    personas: number;
+    /**
+     * Personas DISTINTAS en todas las coordinaciones: quien tiene jefes en dos
+     * coordinaciones aparece en ambas páginas, pero aquí cuenta una vez.
+     */
+    personasCoordinaciones: number;
+  } | null;
+  coordinaciones: PdfCoordinacion[];
+  /**
+   * Personas activas que no cuelgan de la Dirección ni de una coordinación
+   * (p. ej. bajo un jefe inactivo). null si no hay ninguna.
+   */
+  anexo: PdfCoordinacion | null;
+  /** Textos explicativos por clave de sección (aprobado = sin sello de borrador). */
+  textos: Record<string, { texto: string; aprobado: boolean }>;
+};
+
+/** Recursos incrustados (data URIs) que la plantilla usa por clave. */
+export type PdfRecursos = {
+  /** Iconos a 288 px (medallas grandes). */
+  iconos: Record<string, string>;
+  /** Iconos a 144 px (medallas pequeñas: la mayoría de las apariciones). */
+  iconosChicos: Record<string, string>;
+  siluetas: Record<string, string>;
+  logo: string;
+  logoClaro: string;
+};
+
+/** Estadísticas de una generación (para el log y las pruebas; sin datos personales). */
+export type PdfGenerationStats = {
+  paginas: number;
+  bytes: number;
+  personas: number;
+  fotosIncrustadas: number;
+  fotosOmitidas: Record<string, number>;
+  msDatos: number;
+  msFotos: number;
+  msRender: number;
+};

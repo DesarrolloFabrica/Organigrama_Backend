@@ -1,0 +1,224 @@
+{
+  "generadoPor": "scripts/pdf-export/generar-recursos-pdf.cjs",
+  "lado": 288,
+  "iconos": {
+    "direccion": {
+      "archivo": "direccion.webp",
+      "silueta": "direccion-silueta.webp",
+      "chico": "direccion-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/DirectorOp.png",
+      "sha256Origen": "30d4433d4407ec578034740f4f9299fbef3b8829cf5f5a270b9f062a9887e0d5",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#003a1e"
+    },
+    "coordinacionGeneral": {
+      "archivo": "coordinacionGeneral.webp",
+      "silueta": "coordinacionGeneral-silueta.webp",
+      "chico": "coordinacionGeneral-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/CoordinacionGeneral.png",
+      "sha256Origen": "73932b99f01843f29e8f9fc9691cc71c50424251d49aea96e1444fb11611c2e0",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#ef9b00"
+    },
+    "b2b": {
+      "archivo": "b2b.webp",
+      "silueta": "b2b-silueta.webp",
+      "chico": "b2b-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/B2B.png",
+      "sha256Origen": "b7dbbfcd001c2c9b124a9a31ede12ba05c7d5e2b6269e2ec6e60d9fbc2be6adf",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#aa0919"
+    },
+    "especializaciones": {
+      "archivo": "especializaciones.webp",
+      "silueta": "especializaciones-silueta.webp",
+      "chico": "especializaciones-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Especializaciones.png",
+      "sha256Origen": "28eba669ee6515e88fd530a2a5d1478d44694a8dc57a1f65fee2c6d9dc7bca23",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#950300"
+    },
+    "fabrica": {
+      "archivo": "fabrica.webp",
+      "silueta": "fabrica-silueta.webp",
+      "chico": "fabrica-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Fabrica.png",
+      "sha256Origen": "9254209a8d092b98a86b3aa7652b1c55232bb31ac9c881a59359d1233635f19a",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#63c4b7"
+    },
+    "homologaciones": {
+      "archivo": "homologaciones.webp",
+      "silueta": "homologaciones-silueta.webp",
+      "chico": "homologaciones-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Servicio.png",
+      "sha256Origen": "b8d3d024fa77162d6af865cf6b5d854011678bd31e7d58e1538a86f4c7882735",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#cb1a70"
+    },
+    "operacionAcademica": {
+      "archivo": "operacionAcademica.webp",
+      "silueta": "operacionAcademica-silueta.webp",
+      "chico": "operacionAcademica-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Operación Académica.png",
+      "sha256Origen": "8148eb977d53490c6cf945e1fe2ce620754dd7384a972cfe7a74fc1bad02266a",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#353a71"
+    },
+    "practicas": {
+      "archivo": "practicas.webp",
+      "silueta": "practicas-silueta.webp",
+      "chico": "practicas-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Desarrollo profesional.png",
+      "sha256Origen": "12b56e9694a419f7a54ec2e2093beaca2e38a54af146a138c58bc1488e8344ea",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#b25397"
+    },
+    "proyeccionSocial": {
+      "archivo": "proyeccionSocial.webp",
+      "silueta": "proyeccionSocial-silueta.webp",
+      "chico": "proyeccionSocial-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/proyección social.png",
+      "sha256Origen": "79bbe215ee97fa2bc51ac78f75aa405a043ed12bc93ee55c15c7ecbdc617875c",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#237f31"
+    },
+    "saberPro": {
+      "archivo": "saberPro.webp",
+      "silueta": "saberPro-silueta.webp",
+      "chico": "saberPro-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Saber Pro .png",
+      "sha256Origen": "b92be82ff2404829310ede4df7a56e8c63ae84e7d0ef666848321f8859de81cd",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#89b624"
+    },
+    "escuelaIngenierias": {
+      "archivo": "escuelaIngenierias.webp",
+      "silueta": "escuelaIngenierias-silueta.webp",
+      "chico": "escuelaIngenierias-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Ingenierías.png",
+      "sha256Origen": "7b07a11a17985ec03d99256baea2294910dc39922834b833c6fd13586e28a7ff",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#c74800"
+    },
+    "escuelaNegocios": {
+      "archivo": "escuelaNegocios.webp",
+      "silueta": "escuelaNegocios-silueta.webp",
+      "chico": "escuelaNegocios-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Negocios.png",
+      "sha256Origen": "2b9d02aa7fc4d8bd02cad161da1b641eda49dde32c07e9e535b3627be053dd68",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#d8502c"
+    },
+    "escuelaBellasArtes": {
+      "archivo": "escuelaBellasArtes.webp",
+      "silueta": "escuelaBellasArtes-silueta.webp",
+      "chico": "escuelaBellasArtes-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Bellas Artes.png",
+      "sha256Origen": "97ee5cbf9737e03787768f985a4bfe11f33e34f7feaef25762b2fbf8932b38d6",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#683787"
+    },
+    "escuelaTransformacion": {
+      "archivo": "escuelaTransformacion.webp",
+      "silueta": "escuelaTransformacion-silueta.webp",
+      "chico": "escuelaTransformacion-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Transformación Empresarial.png",
+      "sha256Origen": "c2db3f589ea92776d9812f8cbb094b3d7f6707831fd9e996d7abaea4e0bd0136",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#620075"
+    },
+    "escuelaTransversales": {
+      "archivo": "escuelaTransversales.webp",
+      "silueta": "escuelaTransversales-silueta.webp",
+      "chico": "escuelaTransversales-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Transversales.png",
+      "sha256Origen": "6fedbbc0fbfdb5b200efcaaff62de77aafe61308af79c498d0866aa48c010aff",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#f8c933"
+    },
+    "fabricaDesarrollo": {
+      "archivo": "fabricaDesarrollo.webp",
+      "silueta": "fabricaDesarrollo-silueta.webp",
+      "chico": "fabricaDesarrollo-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/fabrica/FOCA_DESARROLLO.png",
+      "sha256Origen": "7ae0c0327bd0a844ef951c080690e16eb342fec7f112be438d750fc854d8f3dd",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#0e125b"
+    },
+    "fabricaAnalistas": {
+      "archivo": "fabricaAnalistas.webp",
+      "silueta": "fabricaAnalistas-silueta.webp",
+      "chico": "fabricaAnalistas-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/fabrica/FOCA_ANALISTAS.png",
+      "sha256Origen": "d285d45753817c09e2220ce2e846088b0f1ed6c797b97185785fa4468d952da2",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#b20fe8"
+    },
+    "fabricaMarketing": {
+      "archivo": "fabricaMarketing.webp",
+      "silueta": "fabricaMarketing-silueta.webp",
+      "chico": "fabricaMarketing-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/fabrica/FOCA_MARKETING.png",
+      "sha256Origen": "8cd394619f3da25b2722c8a8304e34ff7d59f3101b4e92aebd03ce2c2d92ec63",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#e95a0c"
+    },
+    "fabricaGif": {
+      "archivo": "fabricaGif.webp",
+      "silueta": "fabricaGif-silueta.webp",
+      "chico": "fabricaGif-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/fabrica/FOCA_GIF.png",
+      "sha256Origen": "d8a22ede4815fed574550dbdc74cca455c47e95871112aa1ac5c1a6f03097b4c",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": null
+    },
+    "homologacionesExternas": {
+      "archivo": "homologacionesExternas.webp",
+      "silueta": "homologacionesExternas-silueta.webp",
+      "chico": "homologacionesExternas-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Homologaciones Externas.png",
+      "sha256Origen": "ce89fef7ef9f959e49359c0afb73e3d34d8dd2e7c4684dc1c08796d6e1a372c2",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#ede8cd"
+    },
+    "transferenciasInternas": {
+      "archivo": "transferenciasInternas.webp",
+      "silueta": "transferenciasInternas-silueta.webp",
+      "chico": "transferenciasInternas-chico.webp",
+      "origen": "src/features/org-chart/assets/coordination-icons/Transferencias Internas.png",
+      "sha256Origen": "ca1ca278b0ea58cd57aba871e2354e6e20ae70ae16657d14817d966b6749305e",
+      "ancho": 288,
+      "alto": 288,
+      "colorMedido": "#5687bd"
+    }
+  },
+  "logo": {
+    "archivo": "logo.webp",
+    "claro": "logo-claro.webp",
+    "origen": "public/img/LogoOrganigramasOp.png",
+    "sha256Origen": "424b3d5d75ac9ce87df67eca77f5f733a871e219c6bf8004d3067c73d2bf99fa",
+    "ancho": 232,
+    "alto": 320
+  }
+}

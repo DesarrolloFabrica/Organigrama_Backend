@@ -2,8 +2,9 @@
  * Lógica de `npm run org:grant-directory-export` separada del arranque de Nest
  * para poder probarla con un cliente SQL simulado.
  *
- * Solo puede conceder/revocar ORG_DIRECTORY_EXPORT_HTML y
- * ORG_DIRECTORY_EXPORT_XLS. Cualquier otro código queda intacto y se verifica
+ * Solo puede conceder/revocar ORG_DIRECTORY_EXPORT_HTML,
+ * ORG_DIRECTORY_EXPORT_XLS y ORG_DIRECTORY_EXPORT_PDF. Cualquier otro código
+ * queda intacto y se verifica
  * dentro de la misma transacción (si algo más cambiara, se hace ROLLBACK).
  *
  * Salida sin datos personales innecesarios: person_id y correo enmascarado;
@@ -13,9 +14,26 @@ import { ORG_PERMISSION } from '../../../permissions/entities/person-permission.
 
 export const GRANT_DIRECTORY_EXPORT_TAG = '[grant-directory-export]';
 export const GRANT_DIRECTORY_EXPORT_USAGE =
-  'Uso: npm run org:grant-directory-export -- correo@cun.edu.co --format=html|xls|both [--dry-run] [--revoke]';
+  'Uso: npm run org:grant-directory-export -- correo@cun.edu.co --format=html|xls|pdf|both|all [--dry-run] [--revoke]';
 
-export type GrantDirectoryExportFormat = 'html' | 'xls' | 'both';
+/**
+ * Formatos del script. `both` conserva su significado histórico (HTML + Excel)
+ * y NO incluye el PDF: el PDF se concede explícitamente (`pdf` o `all`).
+ */
+export type GrantDirectoryExportFormat =
+  | 'html'
+  | 'xls'
+  | 'pdf'
+  | 'both'
+  | 'all';
+
+const FORMATS: readonly GrantDirectoryExportFormat[] = [
+  'html',
+  'xls',
+  'pdf',
+  'both',
+  'all',
+];
 
 export type GrantDirectoryExportArgs = {
   email: string;
@@ -28,6 +46,7 @@ export type GrantDirectoryExportArgs = {
 export const DIRECTORY_EXPORT_CODES = [
   ORG_PERMISSION.DIRECTORY_EXPORT_HTML,
   ORG_PERMISSION.DIRECTORY_EXPORT_XLS,
+  ORG_PERMISSION.DIRECTORY_EXPORT_PDF,
 ] as const;
 
 export type SqlRunner = {
@@ -72,18 +91,21 @@ export function parseGrantDirectoryExportArgs(
   for (const flag of flags) {
     if (flag.startsWith('--format=')) {
       const value = flag.slice('--format='.length).trim().toLowerCase();
-      if (value !== 'html' && value !== 'xls' && value !== 'both') {
-        return { ok: false, error: '--format debe ser html, xls o both.' };
+      if (!(FORMATS as readonly string[]).includes(value)) {
+        return {
+          ok: false,
+          error: '--format debe ser html, xls, pdf, both o all.',
+        };
       }
       if (format)
         return { ok: false, error: '--format solo puede indicarse una vez.' };
-      format = value;
+      format = value as GrantDirectoryExportFormat;
     } else if (!KNOWN_FLAGS.has(flag)) {
       return { ok: false, error: `Opción desconocida: ${flag}` };
     }
   }
   if (!format) {
-    return { ok: false, error: 'Falta --format=html|xls|both.' };
+    return { ok: false, error: 'Falta --format=html|xls|pdf|both|all.' };
   }
 
   return {
@@ -100,6 +122,14 @@ export function parseGrantDirectoryExportArgs(
 export function codesForFormat(format: GrantDirectoryExportFormat): string[] {
   if (format === 'html') return [ORG_PERMISSION.DIRECTORY_EXPORT_HTML];
   if (format === 'xls') return [ORG_PERMISSION.DIRECTORY_EXPORT_XLS];
+  if (format === 'pdf') return [ORG_PERMISSION.DIRECTORY_EXPORT_PDF];
+  if (format === 'both') {
+    // Histórico: HTML + Excel (sin PDF).
+    return [
+      ORG_PERMISSION.DIRECTORY_EXPORT_HTML,
+      ORG_PERMISSION.DIRECTORY_EXPORT_XLS,
+    ];
+  }
   return [...DIRECTORY_EXPORT_CODES];
 }
 

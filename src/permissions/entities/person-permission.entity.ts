@@ -52,6 +52,12 @@ export const ORG_PERMISSION = {
    * activo. Mismas reglas que DIRECTORY_EXPORT_HTML.
    */
   DIRECTORY_EXPORT_XLS: 'ORG_DIRECTORY_EXPORT_XLS',
+  /**
+   * Descarga del documento PDF del organigrama activo (nombres, cargos y
+   * fotografías; sin documentos ni datos de contacto). Mismas reglas que
+   * DIRECTORY_EXPORT_HTML: independiente de los demás permisos.
+   */
+  DIRECTORY_EXPORT_PDF: 'ORG_DIRECTORY_EXPORT_PDF',
 } as const;
 
 export type OrgPermissionCode =

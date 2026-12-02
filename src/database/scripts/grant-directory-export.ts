@@ -1,10 +1,11 @@
 /**
  * Script:
- *   npm run org:grant-directory-export -- correo@cun.edu.co --format=html|xls|both [--dry-run] [--revoke]
+ *   npm run org:grant-directory-export -- correo@cun.edu.co --format=html|xls|pdf|both|all [--dry-run] [--revoke]
  *
- * Concede o revoca ÚNICAMENTE ORG_DIRECTORY_EXPORT_HTML y/o
- * ORG_DIRECTORY_EXPORT_XLS (descarga de los informes HTML / Excel del
- * organigrama activo, que contienen datos personales de toda la planta).
+ * Concede o revoca ÚNICAMENTE ORG_DIRECTORY_EXPORT_HTML,
+ * ORG_DIRECTORY_EXPORT_XLS y/o ORG_DIRECTORY_EXPORT_PDF (descarga de los
+ * informes HTML / Excel / PDF del organigrama activo, con datos personales).
+ * `both` = HTML + Excel (histórico, sin PDF); `all` = los tres.
  *
  * Garantías (ver utils/grant-directory-export.core.ts):
  *  - Persona activa y única por edu_email.
