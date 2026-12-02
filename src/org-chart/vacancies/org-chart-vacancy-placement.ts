@@ -17,8 +17,10 @@
  *    `core.person.school_id` = esa escuela cuyo jefe (dentro de la
  *    coordinación) no tiene la misma escuela: la cabeza de la escuela en la
  *    rama. Si hay varias, gana la de menor profundidad cuando es única (las de
- *    más abajo cuelgan de otra escuela o son excepciones). Empate o ninguna →
- *    sin ubicar, con el motivo.
+ *    más abajo cuelgan de otra escuela o son excepciones). Si hay empate, va al
+ *    nodo más profundo que reúne a la mayoría estricta de las personas de la
+ *    escuela (`school-majority`, 2-dic-2026). Sin mayoría o sin nodos → sin
+ *    ubicar, con el motivo.
  * 3. **Sin escuela** la requisición es de la cabeza de la coordinación: el área
  *    la confirma. Si la coordinación tiene varias cabezas no hay una sola que
  *    la confirme → sin ubicar.
@@ -58,7 +60,16 @@ export type VacancyPlacement =
       personId: string;
       /** Camino desde la cabeza de la coordinación (o la raíz) hasta el nodo. */
       path: string[];
-      via: 'area' | 'school' | 'program-school' | 'direction';
+      /**
+       * `school-majority`: la escuela tiene varios topes empatados y se ubicó
+       * en el nodo que reúne a la mayoría de sus personas.
+       */
+      via:
+        | 'area'
+        | 'school'
+        | 'program-school'
+        | 'school-majority'
+        | 'direction';
       /** Escuela usada para ubicarla (null si fue por área). */
       schoolId: string | null;
     }
@@ -165,6 +176,46 @@ function buildBranchContext(
     schoolTops.set(school, tops);
   }
   return { headIds: [...coordination.headIds], reach, schoolTops };
+}
+
+/**
+ * Escuela repartida (empate de topes): el nodo más profundo de la rama cuyo
+ * subárbol reúne a la MAYORÍA ESTRICTA de las personas de esa escuela. Es
+ * único: dos subárboles disjuntos no pueden tener ambos más de la mitad, así
+ * que los nodos con mayoría forman un solo camino desde la cabeza. Si solo la
+ * cabeza la tiene (ningún equipo concentra la escuela) → null y la
+ * requisición sigue sin ubicar.
+ *
+ * Caso real (2-dic-2026): Fábrica, escuela 4 (Producción Audiovisual), 6 de
+ * sus 7 personas bajo el Líder de Desarrollo y 1 bajo otra líder.
+ */
+function majorityNode(
+  graph: Graph,
+  context: BranchContext,
+  schoolId: string,
+): string | null {
+  const members = [...context.reach.keys()].filter(
+    (id) => graph.schoolOf.get(id) === schoolId,
+  );
+  if (members.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const id of members) {
+    for (const ancestor of pathTo(context.reach, id)) {
+      counts.set(ancestor, (counts.get(ancestor) ?? 0) + 1);
+    }
+  }
+  let best: string | null = null;
+  let bestDepth = -1;
+  for (const [id, count] of counts) {
+    if (count * 2 <= members.length) continue;
+    const depth = context.reach.get(id)!.depth;
+    if (depth > bestDepth) {
+      best = id;
+      bestDepth = depth;
+    }
+  }
+  if (best == null || context.headIds.includes(best)) return null;
+  return best;
 }
 
 /** Indica si `personId` es la cabeza de alguna escuela en su coordinación. */
@@ -283,6 +334,17 @@ export function placeVacancies(
       .filter((id) => context.reach.get(id)!.depth === minDepth)
       .sort();
     if (shallowest.length !== 1) {
+      const majority = majorityNode(graph, context, schoolId);
+      if (majority) {
+        result.set(input.id, {
+          status: 'placed',
+          personId: majority,
+          path: pathTo(context.reach, majority),
+          via: 'school-majority',
+          schoolId,
+        });
+        continue;
+      }
       result.set(input.id, {
         status: 'unresolved',
         path: [...heads],

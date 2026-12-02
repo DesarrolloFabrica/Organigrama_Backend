@@ -139,6 +139,63 @@ describe('placeVacancies', () => {
     });
   });
 
+  describe('escuela repartida entre equipos (caso Fábrica, 2-dic-2026)', () => {
+    // 300 Fábrica (área 3)
+    // ├── 310 Líder de Desarrollo (escuela 1)
+    // │   ├── 311, 312, 313 Audiovisual (escuela 4)
+    // │   └── 314 Desarrollador (escuela 1)
+    // └── 320 Líder de Contenidos (escuela 82)
+    //     ├── 321 Audiovisual (escuela 4)
+    //     └── 322 Analista (escuela 3)
+    const FAB = ['3', 'FABRICA Y DESARROLLO'] as const;
+    const fabrica = (extra: VacancyScopePlacement[] = []) => [
+      ...PLACEMENTS,
+      p('300', '5', ...FAB),
+      p('310', '300', ...FAB, '1'),
+      p('311', '310', ...FAB, '4'),
+      p('312', '310', ...FAB, '4'),
+      p('313', '310', ...FAB, '4'),
+      p('314', '310', ...FAB, '1'),
+      p('320', '300', ...FAB, '82'),
+      p('321', '320', ...FAB, '4'),
+      p('322', '320', ...FAB, '3'),
+      ...extra,
+    ];
+
+    it('va al nodo que reúne a la mayoría de las personas de la escuela', () => {
+      expect(placeAll([v('20', '3', '4')], fabrica()).get('20')).toEqual({
+        status: 'placed',
+        personId: '310',
+        path: ['300', '310'],
+        via: 'school-majority',
+        schoolId: '4',
+      });
+    });
+
+    it('la escuela con tope único no cambia', () => {
+      expect(placeAll([v('21', '3', '82')], fabrica()).get('21')).toEqual({
+        status: 'placed',
+        personId: '320',
+        path: ['300', '320'],
+        via: 'school',
+        schoolId: '82',
+      });
+    });
+
+    it('sin mayoría estricta (empate entre equipos): sigue sin ubicar', () => {
+      const tie = fabrica([
+        p('323', '320', ...FAB, '4'),
+        p('324', '320', ...FAB, '4'),
+      ]);
+      // 3 bajo 310 y 3 bajo 320: solo la cabeza reúne más de la mitad.
+      expect(placeAll([v('22', '3', '4')], tie).get('22')).toMatchObject({
+        status: 'unresolved',
+        reason: 'school-ambiguous',
+        schoolId: '4',
+      });
+    });
+  });
+
   it('una escuela sin nodo en la rama: sin ubicar, aunque exista en otra coordinación', () => {
     // La escuela 10 existe en Operación Académica, no en Especializaciones.
     expect(placeAll([v('7', '2', '10'), v('8', '1', '99')])).toEqual(
