@@ -8,6 +8,16 @@ analistas autorizados); el rol por sí solo no da acceso.
 |---|---|---|
 | Informe visual de equipos (HTML) | `ORG_DIRECTORY_EXPORT_HTML` | **Descargar HTML** |
 | Informe de planta activa (Excel) | `ORG_DIRECTORY_EXPORT_XLS` | **Descargar Excel** |
+| Documento de presentación (PDF) | `ORG_DIRECTORY_EXPORT_PDF` | **Descargar PDF** — *solo en la rama `feat/exportador-pdf-20261201`; NO habilitado en producción* |
+
+> **PDF.** Requiere tres cosas, todas sin autorizar todavía:
+> - la migración **041** (después de la 040);
+> - una imagen del backend con Chromium y al menos 1 GiB (recomendado 2 GiB);
+> - la aprobación de los textos.
+>
+> Para concederlo: `--format=pdf` (`--format=all` concede los tres). `--format=both`
+> conserva su significado: HTML + Excel, **sin** PDF. Procedimiento completo y
+> mediciones: `docs/EXPORTADOR-PDF.md` §11.
 
 Los botones están en la barra «Directorio activo», bajo el encabezado de
 `/org` y de `/org/team/:personId`. Sin permiso no se muestran.

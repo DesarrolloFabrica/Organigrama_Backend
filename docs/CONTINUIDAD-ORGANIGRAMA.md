@@ -13,6 +13,9 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 - **`main` está obsoleta en ambos repositorios.** No es la base del trabajo, no se modifica y no se fusiona.
   - Backend `main` = `64a720f`, frontend `main` = `a61ef0e`.
   - Las ramas de trabajo **no** descienden de `main`.
+- **Exportador PDF (1-dic-2026): implementado solo en QA.** Ramas `feat/exportador-pdf-20261201` en ambos repositorios; backend desde `4edf9e3` y frontend desde `3e17843`, en los worktrees `_integracion/backend-pdf` y `_integracion/frontend-pdf`.
+  - Sin desplegar, sin migración 041 en producción y sin permisos concedidos.
+  - Ver §11 y `docs/EXPORTADOR-PDF.md`.
 - No hay GitHub Actions ni triggers de Cloud Build: un `push` **no despliega**. Los despliegues son manuales (ver §5 y `docs/DEPLOY_PRODUCCION.md`).
 - **Desde el 1-dic-2026, el backend se despliega solo con `scripts/release/desplegar-backend-produccion.ps1`** (`cloudbuild.production.yaml`).
   - Ese procedimiento recupera del bucket privado las fotografías manuales y las verifica.
@@ -251,3 +254,23 @@ La siguiente etapa no se ha iniciado. Las ramas nuevas conviene crearlas desde l
    - quitar el nombre propio de la vista jerárquica;
    - accesibilidad, impresión, fecha de generación visible y aviso de uso interno.
 5. **Lanzador local:** actualizar la rama esperada y añadir `backend-integrado`, si se quiere seguir usando `.\organigrama`.
+
+## 11. Exportador PDF (fase 3, solo QA)
+
+- **Ramas:** `feat/exportador-pdf-20261201`.
+  - Backend: worktree `_integracion/backend-pdf`, base `4edf9e3`.
+  - Frontend: worktree `_integracion/frontend-pdf`, base `3e17843`.
+- **Contenido:**
+  - módulo `src/org-chart/pdf-export/` (datos, plantilla portada del prototipo aprobado, fotos, motor Chromium);
+  - endpoint `GET /api/org-chart/export/pdf`;
+  - permiso `ORG_DIRECTORY_EXPORT_PDF`;
+  - migración `041` (formato `pdf` en la auditoría);
+  - tercer botón en la barra «Directorio activo».
+- **Arquitectura, seguridad, mediciones, riesgos y habilitación:** `docs/EXPORTADOR-PDF.md`.
+- **QA reproducible:** `test/qa/pdf-export/README.md` (base `organigrama_qa_pdf`, backend 3014, frontend 5177, fotos 5199).
+- **Antes de habilitar, cada paso requiere autorización:**
+  - aprobar los textos;
+  - decidir la memoria de Cloud Run (512 MiB no alcanza; recomendado 2 GiB) o un servicio dedicado;
+  - aplicar la 041 en producción;
+  - desplegar con el script oficial;
+  - conceder `--format=pdf`.
