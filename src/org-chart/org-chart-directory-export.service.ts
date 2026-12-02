@@ -75,9 +75,13 @@ type DirectoryQueryRow = {
   relation_id: string | null;
   /** Cargo de core.person.role_id; los overrides los resuelve OrgChartService. */
   base_role_name: string | null;
+  /** core.person.role_id (sin overrides). Solo lo usa la agrupación funcional del PDF. */
+  base_role_id: string | null;
   area_name: string | null;
   hierarchy_name: string | null;
   school_name: string | null;
+  /** core.person.school_id (agrupador de catálogo). Solo lo usa la agrupación funcional del PDF. */
+  school_id: string | null;
   program_name: string | null;
   contract_type_name: string | null;
   region_name: string | null;
@@ -144,6 +148,8 @@ SELECT
   p.emergency_contact_phone,
   p.emergency_contact_relationship,
   base_role.name AS base_role_name,
+  p.role_id::text AS base_role_id,
+  p.school_id::text AS school_id,
   a.name AS area_name,
   h.name AS hierarchy_name,
   s.name AS school_name,
@@ -536,6 +542,15 @@ export class OrgChartDirectoryExportService {
           roleName: text(resolved.roleName),
           areaName: text(row.area_name),
           schoolName: text(row.school_name),
+          // Agrupación funcional (fase 7.1): ids de catálogo, nunca de la persona.
+          schoolId: row.school_id == null ? null : text(row.school_id),
+          // El id del cargo solo es fiable si la versión no cambió el cargo
+          // (los overrides se resuelven por nombre).
+          roleId:
+            row.base_role_id != null &&
+            text(resolved.roleName) === text(row.base_role_name)
+              ? text(row.base_role_id)
+              : null,
         })),
         placements,
         rootPersonId: ORG_CHART_ROOT_PERSON_ID,

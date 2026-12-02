@@ -119,3 +119,41 @@ export async function arrancar(config: ConfigRenderizador): Promise<{ url: strin
 
 /** PNG mínimo válido (1×1) para pruebas de fotos. */
 export const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Modelo mínimo con un equipo de Fábrica agrupado por función (fase 7.1). */
+export function modeloConGrupos(): PdfDocumentModel {
+  const m = modeloMinimo();
+  const p = (id: string, cargo: string) => persona(id, `Persona Sintética ${id}`, cargo);
+  m.total = 9;
+  m.equiposTotal = 1;
+  m.coordinaciones = [
+    {
+      clave: 'fabrica',
+      seccion: sec('Fábrica de Contenidos', 'fabrica', '#2f8f83'),
+      area: 'FABRICA Y DESARROLLO',
+      responsable: persona('3', 'Persona Sintética Tres', 'COORDINADOR DE FABRICA'),
+      staff: [],
+      equipos: [
+        {
+          lider: p('10', 'LIDER DE DESARROLLO'),
+          nombre: 'Equipo de Persona',
+          icono: 'fabricaDesarrollo',
+          color: '#0e125b',
+          miembros: [p('11', 'DESARROLLADOR FULLSTACK'), p('12', 'DESARROLLADOR IA'), p('13', 'EDITOR DE VIDEOS'), p('14', 'REALIZADOR AUDIOVISUAL'), p('15', 'CARGO NUEVO')],
+          subequipos: [],
+          total: 6,
+          nivel: 1,
+          grupos: [
+            { clave: 'agrupador-1', nombre: 'Desarrollo', tipo: 'funcional', ids: ['11', '12'] },
+            { clave: 'agrupador-4', nombre: 'Producción Audiovisual de Contenido (Editores y Presentadoras)', tipo: 'funcional', ids: ['13', '14'] },
+            { clave: 'por-clasificar', nombre: 'Por clasificar', tipo: 'por-clasificar', ids: ['15'] },
+          ],
+        },
+      ],
+      personas: 7,
+      numEquipos: 1,
+      niveles: 3,
+    },
+  ];
+  return m;
+}

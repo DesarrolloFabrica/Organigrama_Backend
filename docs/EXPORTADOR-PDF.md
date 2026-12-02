@@ -590,3 +590,124 @@ con la experiencia aprobada en el prototipo.
 - Al imprimir vuelve a escala 1.
 
 Es una vista de revisión: no forma parte del producto.
+
+## 17. Fase 7.1 (2-dic-2026): agrupación funcional en Fábrica
+
+Implementada solo en local, con la copia protegida de datos reales.
+
+### 17.1 Diagnóstico
+
+**El problema está en la construcción del modelo del PDF, no en los datos ni solo en el dibujo.**
+
+- Cada equipo se armaba con los subordinados directos de un líder y tomaba un único nombre.
+- En Fábrica, ese nombre venía de una regla del frontend que identifica a dos líderes **por su nombre de persona** y les asigna un emblema:
+  - «Fábrica · Desarrollo» y «Fábrica · GIF»;
+  - `coordinationEmblems.ts`, copiada en `pdf-sections.config.ts`.
+- Así, todo el equipo recibía la etiqueta de la función de su líder.
+
+En cambio, la base de datos **sí tiene una agrupación funcional explícita.** El catálogo `core.school`, con agrupadores por área, define 6 agrupadores en «FABRICA Y DESARROLLO»:
+
+| id | Agrupador |
+|---|---|
+| 1 | DESARROLLO |
+| 2 | CREACION DE CONTENIDOS ACADEMICOS |
+| 3 | DISEÑADORES DE CONTENIDO (ANALISTAS) |
+| 4 | PRODUCCION AUDIOVISUAL DE CONTENIDO (EDITORES Y PRESENTADORAS) |
+| 82 | DATOS |
+| 83 | MARKETING |
+
+**«Desarrollo» y «GIF» no son equipos oficiales:**
+
+- «Desarrollo» coincide con el agrupador 1 y con el cargo del líder («LIDER DE DESARROLLO»).
+- «GIF» no corresponde a nada del líder: su cargo es «LIDER DE CONTENIDOS ACADEMICOS» y su agrupador es «DATOS». Los cargos «GIF …» son de 5 colaboradores del agrupador 2.
+
+**Otros exportadores y el mapa.**
+
+- El HTML agrupa por coordinación y jerarquía, sin etiquetas de equipo.
+- El Excel muestra `core.school` por persona en la columna «Escuela», coherente con la nueva clasificación.
+- El mapa del frontend usa los mismos emblemas por persona en los nodos de los dos líderes. Esto queda fuera del alcance de esta fase.
+- La regla del frontend por `assignment_label` («Analistas de diseño», «Presentador de contenido»…) no tiene etiquetas activas en la versión vigente.
+- No hay códigos (`core.role.code` y `core.school.code` vacíos) ni `category`.
+
+### 17.2 Regla implementada (`pdf-functional-groups.config.ts`)
+
+- **Jerarquía intacta.** Cada líder sigue a cargo de las mismas personas: no hay líderes, sub-equipos ni relaciones nuevas.
+- **Agrupación funcional:** una partición de los miembros de cada equipo. Fuentes, en orden de prioridad:
+  1. **Agrupador `core.school.id`** de la persona, con su nombre oficial de la base.
+  2. **Id de cargo** `core.role.id`, solo si la versión no cambió el cargo, porque los overrides solo exponen el nombre. Se usa para clasificar a quien no tiene agrupador y para detectar contradicciones.
+  3. **Sin fuente fiable** → grupo «Por clasificar», por ejemplo un cargo nuevo.
+  4. **Fuentes contradictorias** → grupo «Clasificación por confirmar».
+- **Sin ids ni nombres de personas.** Una persona nueva en un agrupador o cargo conocido se clasifica sola.
+- **Nombres visibles:** los oficiales de la base, en tipo título.
+  - Una lista ortográfica explícita (`PDF_ORTOGRAFIA_AGRUPADORES`) restituye las tildes que la base no guarda, sin cambiar ninguna denominación.
+  - `nombreAprobado` permite fijar una denominación aprobada sin tocar el renderizador.
+- **Cuándo se aplica:** solo en las coordinaciones configuradas (hoy, Fábrica), y solo a equipos con 2 o más grupos y al menos una función reconocida. Un equipo de una sola función se presenta como antes.
+- **Nombre del equipo agrupado:** al dejar de ser una sola función, el equipo se llama «Equipo de &lt;nombre&gt;», el mismo formato de la regla 8. Conserva el icono del aplicativo.
+- **Contrato con el renderizador:** `organigrama-pdf/1` admite el campo opcional `grupos` (extensión compatible). El renderizador exige una partición exacta: nadie falta, nadie se repite, nadie ajeno y ningún grupo vacío.
+- **Diseño:**
+  - el líder abre el equipo una vez (bloque oscuro con «Líder»);
+  - cada grupo es un bloque del mismo color, con título claro, filete lateral y la etiqueta «Grupo funcional», sin emblema propio;
+  - «Pendiente de clasificación» sale en ámbar y con trazo discontinuo;
+  - la leyenda lateral muestra los grupos bajo su equipo, con su número de personas y su página;
+  - la paginación y la continuación son las existentes.
+
+### 17.3 Resultado con datos reales (versión 4)
+
+**Equipo de Johan** (12 personas: el líder y 11):
+
+| Grupo | Personas | Cargos |
+|---|---|---|
+| Desarrollo (agrupador 1) | 5 | fullstack ×2, IA ×1, QA y automatización ×2 |
+| Producción Audiovisual de Contenido (Editores y Presentadoras) (agrupador 4) | 6 | editor de videos ×3, realizador audiovisual ×2, presentador de contenido ×1 |
+
+**Equipo de Sara** (28 personas: la líder y 27):
+
+| Grupo | Personas | Cargos |
+|---|---|---|
+| Diseñadores de Contenido (Analistas) (agrupador 3) | 21 | analista de diseño ×18, diseñador UX/UI ×3 |
+| Creación de Contenidos Académicos (agrupador 2) | 5 | GIF humanidades y transversales, matemáticas, multimedia, negocios y administración, publicidad |
+| Clasificación por confirmar | 1 | analista de diseño con agrupador «Producción audiovisual» |
+
+**Comparación con la propuesta inicial:**
+
+- «Desarrollo» coincide.
+- «Edición de video», «Realización audiovisual» y «Presentación de contenido» forman en la base un solo agrupador oficial (6 personas).
+- «Análisis de diseño» y «Diseño UX» forman el agrupador oficial «Diseñadores de contenido» (21).
+- «GIF» corresponde al agrupador «Creación de contenidos académicos» (5).
+
+Subdividir los agrupadores oficiales por cargo es una alternativa que requiere decisión (§17.5).
+
+**Validaciones del documento:**
+
+- 196 personas, igual en PDF, Excel y HTML, misma versión.
+- Las mismas 41 personas en Fábrica; indicadores sin cambios (41, 2 equipos con líder, 3 niveles).
+- Partición exacta: 11/11 y 27/27.
+- 0 avisos de maquetación y 0 peticiones bloqueadas.
+- 195 fotografías con la misma calidad (205 JPEG, 2,48 MB, igual que en la fase 6).
+- 17 páginas: Fábrica pasa de 2 a 3.
+- 52 enlaces internos y 52 destinos (los 5 nuevos son de la leyenda de grupos).
+- **Las demás secciones tienen el DOM maquetado idéntico al de la fase 6.**
+
+### 17.4 Otras coordinaciones (diagnóstico, sin cambios)
+
+- **Operación Académica:**
+  - cada escuela coincide con su agrupador;
+  - en Transversales, 3 de 15 miembros no tienen agrupador. Es un hueco de datos, no una etiqueta errónea.
+- **Prácticas** (30 personas, 5 cargos), **Proyección Social** (11, 6), **Saber Pro** (10, 10) y **Especializaciones** (12, 4):
+  - son equipos directos sin agrupadores funcionales en la base, salvo Especializaciones, que tiene un solo agrupador;
+  - se presentan como «Equipo directo» con su lista de cargos, sin una etiqueta de función que los mezcle;
+  - si se quisiera agruparlos por actividad, la única fuente hoy sería el cargo.
+- **Homologaciones** (agrupador SERVICIO) y **B2B** (un solo cargo): coherentes.
+- **Mapa del frontend:** los mismos emblemas por persona («Fábrica · Desarrollo», «Fábrica · GIF») etiquetan los nodos de los dos líderes. Conviene revisarlos con el mismo criterio.
+
+### 17.5 Pendiente de confirmación institucional
+
+1. **La persona del grupo «Clasificación por confirmar».**
+   - Cargo «ANALISTA DE DISEÑO» y agrupador «PRODUCCION AUDIOVISUAL…», bajo la líder de Contenidos Académicos.
+   - ¿Qué función desempeña? Se corrige en la base, en el agrupador o en el cargo, no en el código.
+2. **Granularidad:** agrupadores oficiales (implementado) o subdivisión por cargo según la propuesta inicial. La segunda requiere aprobar las denominaciones nuevas.
+3. **Denominaciones visibles.**
+   - Nombres oficiales largos («… (Editores y Presentadoras)», «… (Analistas)») o una denominación aprobada (`nombreAprobado`).
+   - Tildes restituidas por la lista ortográfica.
+4. **Nombre del equipo:** «Equipo de Johan» y «Equipo de Sara». Sus iconos siguen siendo los del aplicativo (Desarrollo y GIF).
+5. **Mapa del frontend:** los emblemas por persona (§17.4).

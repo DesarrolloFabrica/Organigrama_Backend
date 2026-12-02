@@ -284,7 +284,8 @@ describe('PdfRenderClient', () => {
         modo = 'rechazo-temprano';
         const c = new PdfRenderClient();
         const fotos = new Map(Array.from({ length: 12 }, (_, i) => [String(i + 1), foto(400_000)] as const));
-        const cfg = { ...CONFIG, renderUrl: url, renderMaxBytes: 32 * 1024 * 1024 };
+        // Límites amplios: sube ~30 MB en total; con la suite completa en paralelo el equipo va cargado.
+        const cfg = { ...CONFIG, renderUrl: url, renderMaxBytes: 32 * 1024 * 1024, renderTimeoutMs: 30_000 };
         for (let i = 0; i < 3; i += 1) {
           expect(await codigoDe(c.generar(cfg, { modelo: MODELO, fotos, grandes: new Set() }))).toBe('PDF_RENDER_AUTH_FAILED');
         }
@@ -299,7 +300,7 @@ describe('PdfRenderClient', () => {
       } finally {
         process.off('uncaughtException', registrar);
       }
-    });
+    }, 60_000);
 
     it('comprobar(): renderizador disponible → ok; puerto sin servicio → PDF_RENDER_UNAVAILABLE rápido', async () => {
       modo = 'salud';

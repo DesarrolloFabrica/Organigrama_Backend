@@ -35,6 +35,14 @@
  *      cargo, equipos de Fábrica por persona); si no, el agrupador core.school
  *      que el líder «abre» («Escuela de X» solo en Operación Académica); si no,
  *      su cargo sin «LÍDER DE»; si no, «Equipo de <nombre>».
+ *   8b. Agrupación FUNCIONAL (fase 7.1, solo coordinaciones de
+ *      pdf-functional-groups.config.ts, hoy Fábrica): si los miembros de un
+ *      equipo pertenecen a 2 o más funciones (o alguno no se puede
+ *      clasificar), el equipo lleva `grupos`: una partición de sus miembros
+ *      por agrupador oficial (core.school) o, sin él, por id de cargo. La
+ *      jerarquía no cambia. Como el equipo ya no representa una sola
+ *      función, su nombre deja de ser el de una función («Desarrollo»,
+ *      «GIF») y pasa a ser «Equipo de <nombre>»; su icono se conserva.
  *   9. Indicadores contados aquí, sin duplicados:
  *        personas  = personas DISTINTAS de toda la estructura (responsable incl.);
  *        staff     = solo los directos sin equipo;
@@ -54,8 +62,16 @@ import type {
   PdfCoordinacion,
   PdfDocumentModel,
   PdfEquipo,
+  PdfGrupoFuncional,
   PdfPersona,
 } from './pdf-document.model';
+import {
+  PDF_AGRUPACION_FUNCIONAL,
+  PDF_GRUPO_POR_CLASIFICAR,
+  PDF_GRUPO_POR_CONFIRMAR,
+  clasificarFuncional,
+  conTildes,
+} from './pdf-functional-groups.config';
 import {
   PDF_SECCION_ANEXO,
   PDF_SECCION_COORDINACION_GENERAL,
@@ -75,6 +91,13 @@ export type PdfFuentePersona = {
   areaName: string;
   /** core.school.name de la persona ('' si no tiene). */
   schoolName: string;
+  /** core.school.id (agrupador de catálogo; null si no tiene). Agrupación funcional. */
+  schoolId?: string | null;
+  /**
+   * core.role.id del cargo vigente SOLO si la versión no lo cambió (los
+   * overrides exponen el nombre, no el id); null en otro caso.
+   */
+  roleId?: string | null;
 };
 
 export type PdfFuenteDatos = {
@@ -257,6 +280,90 @@ export function construirEstructuraPdf(
     return `Equipo de ${nombreVisible(lider.fullName).split(' ')[0]}`;
   };
 
+  /** Nombre oficial de cada agrupador (core.school.name), tomado de los datos. */
+  const nombreAgrupador = new Map<string, string>();
+  for (const p of datos.personas) {
+    if (p.schoolId && p.schoolName?.trim() && !nombreAgrupador.has(p.schoolId))
+      nombreAgrupador.set(p.schoolId, p.schoolName.trim());
+  }
+
+  /**
+   * Agrupación funcional de los miembros (regla 8b). null si la coordinación
+   * no la usa o si todos los miembros comparten una sola función.
+   */
+  const gruposFuncionales = (
+    miembros: PdfPersona[],
+    claveCoord: string,
+  ): PdfGrupoFuncional[] | null => {
+    const config = PDF_AGRUPACION_FUNCIONAL[claveCoord];
+    if (!config || miembros.length === 0) return null;
+    const porClave = new Map<string, PdfGrupoFuncional>();
+    for (const m of miembros) {
+      const fuente = elegibles.get(m.id)!;
+      const c = clasificarFuncional(config, {
+        agrupadorId: fuente.schoolId ?? null,
+        cargoId: fuente.roleId ?? null,
+      });
+      let clave: string;
+      let nombre: string;
+      if (c.tipo === 'funcional') {
+        clave = `agrupador-${c.agrupadorId}`;
+        const regla = config.agrupadores.find(
+          (a) => a.agrupadorId === c.agrupadorId,
+        )!;
+        // Denominación aprobada si existe; si no, el nombre OFICIAL del
+        // agrupador en la base (core.school.name), en tipo título.
+        const oficial = nombreAgrupador.get(c.agrupadorId);
+        nombre =
+          regla.nombreAprobado ??
+          (oficial ? tipoTitulo(conTildes(oficial)) : PDF_GRUPO_POR_CLASIFICAR);
+      } else if (c.tipo === 'por-confirmar') {
+        clave = 'por-confirmar';
+        nombre = PDF_GRUPO_POR_CONFIRMAR;
+      } else {
+        clave = 'por-clasificar';
+        nombre = PDF_GRUPO_POR_CLASIFICAR;
+      }
+      const g = porClave.get(clave) ?? {
+        clave,
+        nombre,
+        tipo: c.tipo,
+        ids: [],
+      };
+      g.ids.push(m.id);
+      porClave.set(clave, g);
+    }
+    const funcionales = [...porClave.values()].filter(
+      (g) => g.tipo === 'funcional',
+    );
+    // Solo si hay al menos una función reconocida y más de un grupo: un
+    // equipo de una sola función (o sin datos para clasificar a nadie) se
+    // presenta como siempre.
+    if (funcionales.length === 0 || porClave.size < 2) return null;
+    // Orden: el de la configuración; los pendientes al final.
+    const orden = (g: PdfGrupoFuncional) =>
+      g.tipo === 'funcional'
+        ? config.agrupadores.findIndex(
+            (a) => `agrupador-${a.agrupadorId}` === g.clave,
+          )
+        : g.tipo === 'por-confirmar'
+          ? 1000
+          : 1001;
+    // Dentro de cada grupo: por cargo y luego por nombre (los cargos iguales quedan juntos).
+    const porId = new Map(miembros.map((m) => [m.id, m]));
+    for (const g of porClave.values()) {
+      g.ids.sort((a, b) => {
+        const pa = porId.get(a)!;
+        const pb = porId.get(b)!;
+        return (
+          pa.cargo.localeCompare(pb.cargo, 'es') ||
+          pa.nombre.localeCompare(pb.nombre, 'es')
+        );
+      });
+    }
+    return [...porClave.values()].sort((a, b) => orden(a) - orden(b));
+  };
+
   /** Equipo (regla 7) a partir de un nodo con hijos; sub-equipos recursivos. */
   const equipo = (
     n: Nodo,
@@ -264,8 +371,17 @@ export function construirEstructuraPdf(
     claveCoord: string,
     nivel: number,
   ): PdfEquipo => {
-    const nombre = nombreEquipo(n.id, jefeId, claveCoord);
     const lider = elegibles.get(n.id)!;
+    const miembros = n.hijos
+      .filter((h) => h.hijos.length === 0)
+      .map((h) => persona(h.id))
+      .sort(porNombrePersona);
+    const grupos = gruposFuncionales(miembros, claveCoord);
+    // Con agrupación funcional el equipo ya no es UNA función: su nombre es
+    // el del líder (regla 8b); el icono del aplicativo se conserva.
+    const nombre = grupos
+      ? `Equipo de ${nombreVisible(lider.fullName).split(' ')[0]}`
+      : nombreEquipo(n.id, jefeId, claveCoord);
     const identidad =
       identidadDeLider({
         id: n.id,
@@ -277,10 +393,8 @@ export function construirEstructuraPdf(
       nombre,
       icono: identidad.icono,
       color: identidad.color,
-      miembros: n.hijos
-        .filter((h) => h.hijos.length === 0)
-        .map((h) => persona(h.id))
-        .sort(porNombrePersona),
+      miembros,
+      ...(grupos ? { grupos } : {}),
       subequipos: n.hijos
         .filter((h) => h.hijos.length > 0)
         .map((h) => equipo(h, n.id, claveCoord, nivel + 1))

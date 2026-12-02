@@ -649,6 +649,40 @@
 .grupo--n2 .grupo-continua { background: rgb(var(--e-rgb) / .15); }
 /* Equipo directo de la coordinación. */
 .grupo--staff .grupo-titulo { background: linear-gradient(160deg, #1e293b, #0b1220); }
+/* Grupo FUNCIONAL dentro de un equipo (fase 7.1): mismo color que su equipo,
+   título claro con filete lateral del color del equipo y encabezado
+   tipográfico (sin emblema). Borde continuo: no es un sub-equipo (discontinuo). */
+.grupo--funcional { background: color-mix(in srgb, rgb(var(--e-rgb)) 3%, var(--papel)); }
+.grupo--funcional .grupo-titulo {
+  background: #fff;
+  color: var(--e-tinta);
+  border: .3mm solid rgb(var(--e-rgb) / .4);
+  box-shadow: inset 1.3mm 0 0 var(--e-tinta);
+  padding-left: 3.6mm;
+}
+.grupo--funcional .grupo-titulo small { color: var(--tinta-3); }
+/* «Continúa» en flujo (la regla de .grupo-titulo > * lo hace relativo): sin desplazamiento sobre el filete. */
+.grupo--funcional .grupo-continua { top: 0; right: 0; align-self: flex-start; margin-top: 1.2mm; background: rgb(var(--e-rgb) / .12); color: var(--e-tinta); }
+.grupo-kicker {
+  align-self: flex-start;
+  padding: .6mm 1.5mm;
+  border-radius: 99px;
+  background: rgb(var(--e-rgb) / .12);
+  color: var(--e-tinta);
+  font: 700 4.8pt/1.1 var(--f-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.grupo--funcional .grupo-lomo { background: #fff; border: .3mm solid rgb(var(--e-rgb) / .4); box-shadow: inset 0 1.3mm 0 var(--e-tinta); }
+.grupo--funcional .grupo-lomo span { color: var(--e-tinta); }
+/* Pendiente de clasificación: neutro y con aviso, sin color de función. */
+.grupo--pendiente .grupo-titulo { border-style: dashed; border-color: #b45309; box-shadow: inset 1.3mm 0 0 #b45309; }
+.grupo--pendiente .grupo-kicker { background: #fef3c7; color: #92400e; }
+/* Leyenda: los grupos por función cuelgan de su equipo, con una marca en lugar del emblema. */
+.ley-func a { margin-left: 4mm; border-left-width: .6mm; }
+.ley-marca { justify-self: center; width: 2.6mm; height: 2.6mm; border-radius: .6mm; background: var(--e-tinta); opacity: .55; }
+.ley-pendiente .ley-marca { background: #b45309; opacity: 1; }
+.cl-func { height: 5mm; border-radius: 1.2mm; background: #fff; border: .3mm solid rgb(var(--c-rgb) / .4); box-shadow: inset 1.3mm 0 0 var(--c-tinta); }
 
 /* ── Anexo «Otras personas del organigrama» (fila del índice) ──────────── */
 .indice-arbol > .nivel-anexo { margin-top: 4mm; }

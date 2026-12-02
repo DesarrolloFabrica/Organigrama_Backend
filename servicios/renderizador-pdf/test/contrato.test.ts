@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTRATO, dimensiones, ErrorContrato, tipoImagen, validarSolicitud } from '../src/contrato';
-import { modeloMinimo, PNG_1X1 } from './ayudas';
+import { modeloConGrupos, modeloMinimo, PNG_1X1 } from './ayudas';
 
 const ICONOS = new Set(['direccion', 'coordinacionGeneral', 'b2b']);
 const solicitud = (cambiar?: (m: ReturnType<typeof modeloMinimo>) => void, fotos: Record<string, unknown> = {}) => {
@@ -51,4 +51,23 @@ test('tipoImagen y dimensiones por cabecera (sin decodificar)', () => {
   bomba.writeUInt32BE(100000, 16);
   bomba.writeUInt32BE(100000, 20);
   assert.deepEqual(dimensiones(bomba), { ancho: 100000, alto: 100000 });
+});
+
+test('grupos funcionales: partición exacta de los miembros (fase 7.1)', () => {
+  const ICONOS_F = new Set([...ICONOS, 'fabrica', 'fabricaDesarrollo']);
+  const base = () => modeloConGrupos();
+  const valida = (m: ReturnType<typeof base>) => validarSolicitud({ contrato: CONTRATO, modelo: m, fotos: {} }, ICONOS_F);
+  assert.equal(valida(base()).modelo.coordinaciones[0].equipos[0].grupos?.length, 3);
+  const falla = (cambiar: (g: NonNullable<ReturnType<typeof base>['coordinaciones'][0]['equipos'][0]['grupos']>) => void, motivo: RegExp) => {
+    const m = base();
+    cambiar(m.coordinaciones[0].equipos[0].grupos!);
+    assert.throws(() => valida(m), (e: unknown) => e instanceof ErrorContrato && motivo.test(e.message));
+  };
+  falla((g) => g[0].ids.pop(), /no incluyen a todos/);
+  falla((g) => g[1].ids.push('11'), /repetida/);
+  falla((g) => g[0].ids.push('99'), /no es miembro/);
+  falla((g) => (g[2].ids = []), /grupo vacío/);
+  falla((g) => ((g[0] as { tipo: string }).tipo = 'jerarquico'), /tipo no admitido/);
+  falla((g) => (g[1].clave = 'agrupador-1'), /clave repetida/);
+  falla((g) => (g[0].clave = 'x"><img'), /formato/);
 });

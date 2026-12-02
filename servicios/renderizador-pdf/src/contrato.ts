@@ -40,6 +40,18 @@ export type PdfEquipo = {
   subequipos: PdfEquipo[];
   total: number;
   nivel: number;
+  /**
+   * Agrupación FUNCIONAL de `miembros` (extensión compatible de
+   * organigrama-pdf/1, fase 7.1). Partición exacta por id: no es un nivel
+   * jerárquico ni crea líderes. Ausente = sin agrupación.
+   */
+  grupos?: PdfGrupoFuncional[];
+};
+export type PdfGrupoFuncional = {
+  clave: string;
+  nombre: string;
+  tipo: 'funcional' | 'por-confirmar' | 'por-clasificar';
+  ids: string[];
 };
 export type PdfCoordinacion = {
   clave: string;
@@ -83,6 +95,7 @@ export const LIMITES_MODELO = {
   personas: 5000,
   coordinaciones: 80,
   profundidadEquipos: 12,
+  grupos: 40,
   texto: 2000,
   nombre: 200,
   cargo: 300,
@@ -105,6 +118,8 @@ const CLAVE = /^[A-Za-z0-9-]{1,80}$/;
  * (lista blanca). Devuelve la solicitud tipada o lanza ErrorContrato.
  * Además cuenta las personas distintas (límite de tamaño).
  */
+const TIPOS_GRUPO = new Set(['funcional', 'por-confirmar', 'por-clasificar']);
+
 export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): SolicitudRender {
   const personas = new Set<string>();
   const obj = (v: unknown, r: string): Record<string, unknown> => {
@@ -151,6 +166,33 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
     icono(s.icono, `${r}.icono`);
     txt(s.color, `${r}.color`, 7, COLOR);
   };
+  /**
+   * Grupos funcionales: deben ser una PARTICIÓN EXACTA de los miembros del
+   * equipo (cada miembro en un grupo, nadie repetido, nadie ajeno).
+   */
+  const grupos = (v: unknown, miembros: Array<{ id: string }>, r: string) => {
+    const lista = arr(v, r, LIMITES_MODELO.grupos);
+    const esperados = new Set(miembros.map((m) => m.id));
+    const vistos = new Set<string>();
+    const claves = new Set<string>();
+    lista.forEach((x, i) => {
+      const g = obj(x, `${r}[${i}]`);
+      const clave = txt(g.clave, `${r}[${i}].clave`, 80, CLAVE);
+      if (claves.has(clave)) throw new ErrorContrato(`${r}[${i}].clave`, 'clave repetida');
+      claves.add(clave);
+      txt(g.nombre, `${r}[${i}].nombre`, LIMITES_MODELO.corto * 2);
+      if (!TIPOS_GRUPO.has(g.tipo as string)) throw new ErrorContrato(`${r}[${i}].tipo`, 'tipo no admitido');
+      const ids = arr(g.ids, `${r}[${i}].ids`, LIMITES_MODELO.personas);
+      if (!ids.length) throw new ErrorContrato(`${r}[${i}].ids`, 'grupo vacío');
+      ids.forEach((id, j) => {
+        const s = txt(id, `${r}[${i}].ids[${j}]`, 15, ID);
+        if (!esperados.has(s)) throw new ErrorContrato(`${r}[${i}].ids[${j}]`, 'no es miembro del equipo');
+        if (vistos.has(s)) throw new ErrorContrato(`${r}[${i}].ids[${j}]`, 'persona repetida en grupos');
+        vistos.add(s);
+      });
+    });
+    if (vistos.size !== esperados.size) throw new ErrorContrato(r, 'los grupos no incluyen a todos los miembros');
+  };
   const equipo = (v: unknown, r: string, prof: number) => {
     if (prof > LIMITES_MODELO.profundidadEquipos) throw new ErrorContrato(r, 'equipos demasiado anidados');
     const e = obj(v, r);
@@ -160,6 +202,7 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
     txt(e.color, `${r}.color`, 7, COLOR);
     arr(e.miembros, `${r}.miembros`, LIMITES_MODELO.personas).forEach((m, i) => persona(m, `${r}.miembros[${i}]`));
     arr(e.subequipos, `${r}.subequipos`, LIMITES_MODELO.personas).forEach((s, i) => equipo(s, `${r}.subequipos[${i}]`, prof + 1));
+    if (e.grupos !== undefined) grupos(e.grupos, e.miembros as Array<{ id: string }>, `${r}.grupos`);
     ent(e.total, `${r}.total`);
     ent(e.nivel, `${r}.nivel`, 50);
   };

@@ -138,6 +138,10 @@ El navegador del usuario **nunca** habla con el renderizador. El renderizador no
     - claves `[A-Za-z0-9-]`;
     - iconos de la lista blanca de la plantilla;
     - sin caracteres de control.
+- **Extensión compatible (fase 7.1):** campo opcional `grupos` en cada equipo, con la agrupación funcional (`docs/EXPORTADOR-PDF.md` §17).
+  - Cada grupo es `{clave, nombre, tipo: funcional | por-confirmar | por-clasificar, ids}`.
+  - El renderizador exige que sea una partición exacta de `miembros`: nadie falta, nadie se repite, nadie ajeno, ningún grupo vacío y ninguna clave repetida.
+  - Un renderizador anterior lo ignora y dibuja el equipo como antes.
 - **Partes `foto`:** una por persona; el nombre de archivo es el id.
   - Solo se aceptan las anunciadas en `fotos`.
   - Cada una se comprueba por:

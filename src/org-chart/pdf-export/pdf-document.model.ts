@@ -54,6 +54,24 @@ export type PdfEquipo = {
   total: number;
   /** 1 = equipo de la coordinación, 2 = sub-equipo, … */
   nivel: number;
+  /**
+   * Agrupación FUNCIONAL de `miembros` (fase 7.1; solo en las coordinaciones
+   * de pdf-functional-groups.config.ts). Partición exacta de los miembros por
+   * id: cada miembro está en un solo grupo y no se repite a nadie. No cambia
+   * la jerarquía: todos siguen a cargo de `lider`. Ausente = sin agrupación.
+   */
+  grupos?: PdfGrupoFuncional[];
+};
+
+/** Grupo funcional dentro de un equipo (no es un nivel jerárquico). */
+export type PdfGrupoFuncional = {
+  /** Clave estable dentro del equipo (p. ej. «agrupador-3», «por-confirmar»). */
+  clave: string;
+  /** Nombre visible: el oficial del agrupador o «Por clasificar» / «Clasificación por confirmar». */
+  nombre: string;
+  tipo: 'funcional' | 'por-confirmar' | 'por-clasificar';
+  /** Ids de los miembros del equipo que pertenecen al grupo, en orden de presentación. */
+  ids: string[];
 };
 
 export type PdfCoordinacion = {

@@ -4,7 +4,7 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arrancar, clavesPrueba, configPrueba, formulario, modeloMinimo, PNG_1X1, token } from './ayudas';
+import { arrancar, clavesPrueba, configPrueba, formulario, modeloConGrupos, modeloMinimo, PNG_1X1, token } from './ayudas';
 
 const { privada, rutaPublica } = clavesPrueba();
 let srv: Awaited<ReturnType<typeof arrancar>>;
@@ -135,4 +135,12 @@ test('GET /v1/estado exige identidad: sin token 401, otra identidad 403, válida
   const r = await fetch(`${srv.url}/v1/estado`, { headers: auth() });
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { estado: 'ok', ocupado: false });
+});
+
+test('render con grupos funcionales: PDF sin avisos de maquetación (fase 7.1)', async () => {
+  const r = await enviar(formulario(modeloConGrupos()));
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(r.headers.get('x-pdf-avisos'), '0');
+  assert.equal(r.headers.get('x-pdf-solicitudes-bloqueadas'), '0');
+  assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 5).toString('latin1'), '%PDF-');
 });

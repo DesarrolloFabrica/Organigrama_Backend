@@ -712,13 +712,42 @@
         items: coord.staff.map((p) => ({ persona: p })),
       });
     }
+    const personas = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
     const visitar = (eq, padre) => {
-      segmentos.push({
-        id: eq.lider.id, nivel: padre ? 2 : 1, nombre: eq.nombre,
-        detalle: padre ? `Sub-equipo de ${padre.nombre}` : `${eq.total} ${eq.total === 1 ? 'persona' : 'personas'}`,
-        icono: eq.icono, color: eq.color || coord.seccion.color,
-        items: [{ persona: eq.lider, lider: true }, ...eq.miembros.map((p) => ({ persona: p }))],
-      });
+      const color = eq.color || coord.seccion.color;
+      const grupos = Array.isArray(eq.grupos) && eq.grupos.length ? eq.grupos : null;
+      if (grupos) {
+        // Agrupación FUNCIONAL (fase 7.1): el líder abre el equipo UNA vez y
+        // sus colaboradores siguen en bloques por actividad. Los bloques son
+        // del mismo equipo (mismo color, sin icono propio): no son niveles
+        // jerárquicos ni sub-equipos.
+        const porId = new Map(eq.miembros.map((p) => [p.id, p]));
+        segmentos.push({
+          id: eq.lider.id, nivel: padre ? 2 : 1, nombre: eq.nombre, cuenta: eq.total,
+          detalle: padre
+            ? `Sub-equipo de ${padre.nombre}`
+            : `${personas(eq.total)} · ${grupos.length} ${grupos.length === 1 ? 'grupo' : 'grupos'} por función`,
+          icono: eq.icono, color,
+          items: [{ persona: eq.lider, lider: true }],
+        });
+        grupos.forEach((g) => {
+          segmentos.push({
+            id: `${eq.lider.id}-${g.clave}`, nivel: padre ? 2 : 1, funcional: true,
+            pendiente: g.tipo !== 'funcional', nombre: g.nombre, cuenta: g.ids.length,
+            kicker: g.tipo === 'funcional' ? 'Grupo funcional' : 'Pendiente de clasificación',
+            detalle: `${personas(g.ids.length)} · ${eq.nombre}`,
+            icono: '', color,
+            items: g.ids.map((id) => ({ persona: porId.get(id) })),
+          });
+        });
+      } else {
+        segmentos.push({
+          id: eq.lider.id, nivel: padre ? 2 : 1, nombre: eq.nombre,
+          detalle: padre ? `Sub-equipo de ${padre.nombre}` : personas(eq.total),
+          icono: eq.icono, color,
+          items: [{ persona: eq.lider, lider: true }, ...eq.miembros.map((p) => ({ persona: p }))],
+        });
+      }
       eq.subequipos.forEach((s) => visitar(s, eq));
     };
     coord.equipos.forEach((e) => visitar(e, null));
@@ -732,15 +761,26 @@
    */
   function bloqueEquipo(seg, conTitulo, continua) {
     // Fila siguiente: «lomo» vertical con el nombre del equipo (identifica la fila).
+    // Grupo funcional: encabezado tipográfico (sin emblema propio: no existe uno oficial).
+    const cabeza = seg.funcional
+      ? `<span class="grupo-kicker">${esc(seg.kicker)}</span>`
+      : medalla(seg.icono, 'medalla--grupo', seg.nombre);
     const titulo = conTitulo
       ? `<div class="grupo-titulo">
-          ${medalla(seg.icono, 'medalla--grupo', seg.nombre)}
+          ${cabeza}
           <b>${esc(seg.nombre)}</b>
           <small>${esc(seg.detalle)}</small>
           ${continua ? '<span class="grupo-continua">Continúa</span>' : ''}
         </div>`
       : `<div class="grupo-lomo"><span>${esc(seg.nombre)}</span></div>`;
-    return P.el(`<article class="grupo grupo--n${seg.nivel}${seg.staff ? ' grupo--staff' : ''}${conTitulo ? '' : ' grupo--sigue'}" style="${P.varsColor(seg.color, 'e')}">
+    const clases = [
+      'grupo', `grupo--n${seg.nivel}`,
+      seg.staff ? 'grupo--staff' : '',
+      seg.funcional ? 'grupo--funcional' : '',
+      seg.pendiente ? 'grupo--pendiente' : '',
+      conTitulo ? '' : 'grupo--sigue',
+    ].filter(Boolean).join(' ');
+    return P.el(`<article class="${clases}" style="${P.varsColor(seg.color, 'e')}">
       <div class="grupo-tarjetas">${titulo}</div>
     </article>`);
   }
@@ -751,9 +791,10 @@
   function paginaFlujo(coord, est, primera, segmentos, talla) {
     const sec = coord.seccion;
     const leyenda = segmentos
-      .map((s) => `<li class="ley-n${s.nivel}" style="${P.varsColor(s.color, 'e')}"><a href="#eq-${coord.clave}-${s.id}">
-          ${medalla(s.icono, 'medalla--ley', s.nombre)}<span>${esc(s.nombre)}</span><i>${s.items.length}</i><em data-ref="${coord.clave}:${s.id}">p. 00</em></a></li>`)
+      .map((s) => `<li class="ley-n${s.nivel}${s.funcional ? ' ley-func' : ''}${s.pendiente ? ' ley-pendiente' : ''}" style="${P.varsColor(s.color, 'e')}"><a href="#eq-${coord.clave}-${s.id}">
+          ${s.funcional ? '<b class="ley-marca" aria-hidden="true"></b>' : medalla(s.icono, 'medalla--ley', s.nombre)}<span>${esc(s.nombre)}</span><i>${s.cuenta ?? s.items.length}</i><em data-ref="${coord.clave}:${s.id}">p. 00</em></a></li>`)
       .join('');
+    const conGrupos = segmentos.some((s) => s.funcional);
     const contenido = primera
       ? `
       <header class="flujo-banda tema-oscuro">
@@ -784,7 +825,8 @@
           <ul>
             <li><span class="cl-tile"></span>Cada bloque es un equipo; abre con su nombre y su número de personas.</li>
             <li><span class="cl-lider">Líder</span>Persona a cargo del equipo.</li>
-            <li><span class="cl-sub"></span>Sub-equipo dentro de otro equipo.</li>
+            <li><span class="cl-sub"></span>Sub-equipo dentro de otro equipo.</li>${conGrupos ? `
+            <li><span class="cl-func"></span>Grupo por función: personas del mismo equipo y la misma actividad; no es un nivel jerárquico.</li>` : ''}
           </ul>
         </div>
       </aside>

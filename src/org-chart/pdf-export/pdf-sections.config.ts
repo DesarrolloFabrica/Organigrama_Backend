@@ -100,10 +100,11 @@ export function tipoTitulo(texto: string): string {
       }
       const baja = palabra.toLocaleLowerCase('es');
       if (i > 0 && CONECTORES.has(baja)) return baja;
-      // Palabras compuestas con guion: cada parte con mayúscula inicial.
+      // Palabras compuestas con guion: cada parte con mayúscula inicial
+      // (también tras un signo de apertura: «(EDITORES» → «(Editores»).
       return baja
         .split('-')
-        .map((p) => p.charAt(0).toLocaleUpperCase('es') + p.slice(1))
+        .map((p) => p.replace(/^([(«"¿¡]*)(.)/u, (_, a: string, c: string) => a + c.toLocaleUpperCase('es')))
         .join('-');
     })
     .join(' ');

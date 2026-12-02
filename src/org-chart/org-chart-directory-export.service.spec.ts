@@ -424,7 +424,7 @@ describe('OrgChartDirectoryExportService', () => {
       });
     });
 
-    it('al generador solo llegan id, nombre, cargo, área y escuela (sin cédula, correos ni teléfonos)', async () => {
+    it('al generador solo llegan id, nombre, cargo, área, escuela e ids de catálogo de agrupador y cargo (sin cédula, correos ni teléfonos)', async () => {
       granted = [PDF];
       rows = rows.map((r) => ({
         ...r,
@@ -441,7 +441,15 @@ describe('OrgChartDirectoryExportService', () => {
         ],
       ];
       expect(Object.keys(entrada.personas[0]).sort()).toEqual(
-        ['areaName', 'fullName', 'personId', 'roleName', 'schoolName'].sort(),
+        [
+          'areaName',
+          'fullName',
+          'personId',
+          'roleId',
+          'roleName',
+          'schoolId',
+          'schoolName',
+        ].sort(),
       );
       expect(entrada.photoUrlById.get('10')).toBe('/fotos/10.jpg');
       const serialized = JSON.stringify(entrada.personas);
