@@ -25,6 +25,7 @@
  *     --operador correo@cun.edu.co --autorizacion "FASE4 aprobada por <persona> el <fecha>" \
  *     [--carpeta C:/dev/Organigrama/_integracion/datos-reales-pdf] \
  *     [--fotos-manuales C:/dev/Organigrama/_integracion/backend/public/profile-photos]
+ *     [--fotos-google-variantes]  prueba de fotos de Google en mayor resolución
  *     [--comparar-formatos]   también Excel y HTML (mismo flujo y auditoría, en la
  *                             copia) para comparar conteos; sus archivos NO se guardan.
  */
@@ -43,6 +44,8 @@ const AUTORIZACION = String(arg('autorizacion', '')).trim();
 const CARPETA = path.resolve(arg('carpeta', 'C:/dev/Organigrama/_integracion/datos-reales-pdf'));
 const FOTOS_MANUALES = path.resolve(arg('fotos-manuales', 'C:/dev/Organigrama/_integracion/backend/public/profile-photos'));
 const COMPARAR = process.argv.includes('--comparar-formatos');
+/** Experimental: fotos de Google en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES). */
+const VARIANTES = process.argv.includes('--fotos-google-variantes');
 const CONTENEDOR = 'organigrama-copia-real';
 const PUERTO_COPIA = '5450';
 const MARCA = 'copia-local-real';
@@ -50,6 +53,40 @@ const RAIZ = path.resolve(__dirname, '../../..');
 const DIST = path.join(RAIZ, 'dist');
 
 const enmascarar = (c) => c.replace(/^(.{2}).*(@.*)$/, '$1***$2');
+
+/**
+ * Vista de lectura en el navegador: el MISMO documento (mismas páginas A4) con
+ * la experiencia aprobada en el prototipo (ajuste 2): páginas al 96 % del
+ * ancho de la ventana, scroll vertical, márgenes laterales pequeños, sin
+ * cabecera ni barras, índice funcional. Solo pantalla: al imprimir vuelve a
+ * escala 1 (las páginas siguen midiendo 297 × 210 mm).
+ */
+function vistaLectura(html) {
+  const estilos = `<style media="screen">
+  html, body { overflow-x: hidden; }
+  body { background: #0b1220; }
+  #documento { padding: 3mm 0 4mm; }
+  #documento > .pagina { margin: 0 auto 5mm; box-shadow: 0 24px 60px -24px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.05); }
+</style>`;
+  const script = `<script>
+  (function () {
+    var ANCHO_LECTURA = 0.96;
+    var anchoPagina = 297 * 96 / 25.4;
+    function escalar() {
+      var doc = document.getElementById('documento');
+      if (doc) doc.style.zoom = String(Math.max(0.2, document.documentElement.clientWidth * ANCHO_LECTURA / anchoPagina));
+    }
+    function cuandoListo() { if (window.__PDF_LISTO) escalar(); else setTimeout(cuandoListo, 100); }
+    cuandoListo();
+    window.addEventListener('resize', escalar);
+    window.addEventListener('beforeprint', function () { document.getElementById('documento').style.zoom = '1'; });
+    window.addEventListener('afterprint', escalar);
+  })();
+</script>`;
+  return html
+    .replace('</head>', `${estilos}\n</head>`)
+    .replace(/<\/body>\s*<\/html>\s*$/, `${script}\n</body>\n</html>\n`);
+}
 const psqlCopia = (sql) =>
   execFileSync('docker', ['exec', '-i', CONTENEDOR, 'psql', '-U', 'copia', '-d', 'core', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' }).trim();
 
@@ -91,6 +128,7 @@ function verificarPrecondiciones() {
     // un host local sin servicio → esas personas usan el índice de fotos manuales.
     API_PUBLIC_BASE_URL: 'http://127.0.0.1:9', PUBLIC_ASSET_BASE_URL: '',
     PDF_RENDER_TIMEOUT_MS: '180000', PDF_PHOTO_TOTAL_BUDGET_MS: '90000',
+    PDF_PHOTO_GOOGLE_VARIANTES: VARIANTES ? 'true' : 'false',
   });
   for (const k of Object.keys(process.env)) if (/^(GOOGLE_SERVICE_ACCOUNT|GOOGLE_DRIVE|ORBIT_)/.test(k)) delete process.env[k];
   process.chdir(path.join(CARPETA, 'ejecucion'));
@@ -121,9 +159,14 @@ function verificarPrecondiciones() {
   // Instrumentación de solo lectura: guarda el HTML y las estadísticas de ESTA generación.
   let html = '';
   let stats = null;
+  let avisos = [];
   const renderer = app.get(PdfRendererService, { strict: false });
   const generarOriginal = renderer.generar.bind(renderer);
-  renderer.generar = (entrada) => generarOriginal({ ...entrada, construirHtml: (f) => (html = entrada.construirHtml(f)) });
+  renderer.generar = async (entrada) => {
+    const r = await generarOriginal({ ...entrada, construirHtml: (f) => (html = entrada.construirHtml(f)) });
+    avisos = r.avisosMaquetacion ?? [];
+    return r;
+  };
   const pdfService = app.get(OrgChartPdfExportService, { strict: false });
   const pdfGenerarOriginal = pdfService.generar.bind(pdfService);
   pdfService.generar = async (e) => {
@@ -161,14 +204,19 @@ function verificarPrecondiciones() {
   await app.close();
 
   const sello = new Date().toISOString().replace(/[:.]/g, '-');
-  const pdfRuta = path.join(CARPETA, 'salida', `organigrama-real-${sello}.pdf`);
+  const pdfRuta = path.join(CARPETA, 'salida', `organigrama-real-${sello}${VARIANTES ? '-fotos-alta' : ''}.pdf`);
   const htmlRuta = pdfRuta.replace(/\.pdf$/, '.html');
   fs.writeFileSync(pdfRuta, archivo.buffer, { mode: 0o600 });
   fs.writeFileSync(htmlRuta, html, { mode: 0o600 });
+  const visorRuta = pdfRuta.replace(/.pdf$/, '.vista.html');
+  fs.writeFileSync(visorRuta, vistaLectura(html), { mode: 0o600 });
+  // Avisos de maquetación (pueden contener nombres): solo en la carpeta protegida.
+  fs.writeFileSync(pdfRuta.replace(/.pdf$/, '.avisos.json'), JSON.stringify(avisos, null, 1), { mode: 0o600 });
   const entrada = {
     fecha: new Date().toISOString(),
     operador: enmascarar(OPERADOR),
     autorizacion: AUTORIZACION,
+    fotos_google_variantes: VARIANTES,
     copia_capturada_en: origen.capturada_en,
     resultado,
     auditoria_local: auditoria,
@@ -178,10 +226,11 @@ function verificarPrecondiciones() {
     personas: archivo.rowCount,
     ms_total: ms,
     stats,
+    avisos_maquetacion: avisos.length,
     comparacion,
   };
   fs.appendFileSync(path.join(CARPETA, 'registro', 'previsualizaciones.jsonl'), `${JSON.stringify(entrada)}\n`, { mode: 0o600 });
-  console.log(JSON.stringify({ ...entrada, pdfRuta, htmlRuta }, null, 1));
+  console.log(JSON.stringify({ ...entrada, pdfRuta, htmlRuta, visorRuta }, null, 1));
 })().catch((e) => {
   console.error(`ERROR: ${e.stack || e.message}`);
   process.exitCode = 1;

@@ -100,3 +100,14 @@ para comparar conteos; esos archivos no se guardan.
 2. **Copia local:** `docker rm -f organigrama-copia-real` y
    `docker volume rm organigrama-copia-real-datos`.
 3. **Carpeta:** borrarla, verificando antes la ruta absoluta.
+
+## Herramientas de revisión (fase 5)
+
+Todas escriben solo en la carpeta protegida.
+
+| Herramienta | Para qué |
+|---|---|
+| `previsualizar-pdf.cjs` | Además del PDF y su HTML, genera `….vista.html` (lectura al 96 % del ancho, scroll vertical, sin barras) y `….avisos.json` (control de desbordes). Con `--fotos-google-variantes` prueba las fotos de Google en mayor resolución (`PDF_PHOTO_GOOGLE_VARIANTES`). |
+| `auditar-resolucion-fotos.cjs` | Prueba limitada a las personas en retrato destacado: tamaños reales de `=s96-c`, `=s256-c`, `=s512-c` y `=s0` del mismo recurso de Google. |
+| `comparar-calidad-fotos.cjs` | Lámina de comparación: foto de 96 px frente al original, en retrato destacado y en tarjeta, a ~288 ppp. |
+| `comparar-textos.cjs` | Lámina de antes y después de los textos que estaban recortados. |
