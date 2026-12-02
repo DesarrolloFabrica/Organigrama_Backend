@@ -254,6 +254,105 @@ export function identidadDeEquipo(
     : { icono: '', color: '' };
 }
 
+/**
+ * Identidad de LÍDERES de equipo: las MISMAS reglas que el frontend vigente
+ * (Organigrama_Frontend `src/features/org-chart/config/coordinationEmblems.ts`,
+ * `resolveCoordinationEmblem`, desplegado en 3e17843):
+ *  - escuelas de Operación Académica: id de la persona + cargo, aceptando la
+ *    redacción anterior y la actual del catálogo (corrección CP-004);
+ *  - equipos de Fábrica: por persona (así los identifica el frontend).
+ * El nombre visible es la etiqueta del frontend («Fábrica · GIF» → «GIF»
+ * dentro de la página de Fábrica). Los colores son los del diseño aprobado
+ * (PDF_EQUIPOS, medidos en cada icono para impresión).
+ * Si cambian las reglas del frontend, hay que cambiarlas aquí (pruebas en
+ * pdf-structure.builder.spec.ts, casos «identidad del aplicativo»).
+ * No incluye la regla por `assignment_label` («Fábrica · Analistas»): el PDF
+ * no recibe etiquetas de posición y hoy no hay ninguna activa en la versión
+ * vigente (ver docs/EXPORTADOR-PDF.md §12).
+ */
+type ReglaLider = {
+  icono: string;
+  nombre: string;
+  coincide: (p: { id: string; nombre: string; cargo: string }) => boolean;
+};
+const PDF_LIDERES: readonly ReglaLider[] = [
+  {
+    icono: 'escuelaIngenierias',
+    nombre: 'Escuela de Ingenierías',
+    coincide: (p) =>
+      p.id === '601' && /COORDINADOR ESCUELA (DE )?INGENIERIA/.test(p.cargo),
+  },
+  {
+    icono: 'escuelaTransversales',
+    nombre: 'Escuela de Transversales',
+    coincide: (p) =>
+      p.id === '1078' &&
+      /COORDINADOR ESCUELA (DE )?TRANSVERSALES/.test(p.cargo),
+  },
+  {
+    icono: 'escuelaNegocios',
+    nombre: 'Escuela de Negocios',
+    coincide: (p) =>
+      p.id === '1079' &&
+      /COORDINADOR ESCUELA (DE |TRANSFORMACION )NEGOCIOS/.test(p.cargo),
+  },
+  {
+    icono: 'escuelaBellasArtes',
+    nombre: 'Escuela de Bellas Artes',
+    coincide: (p) =>
+      p.id === '1080' && /COORDINADOR ESCUELA (DE )?BELLAS ARTES/.test(p.cargo),
+  },
+  {
+    icono: 'escuelaTransformacion',
+    nombre: 'Escuela de Transformación Empresarial',
+    coincide: (p) =>
+      p.id === '1297' &&
+      /COORDINADOR ESCUELA (DE )?TRANSFORMACION EMPRESARIAL/.test(p.cargo),
+  },
+  {
+    icono: 'fabricaGif',
+    nombre: 'GIF',
+    coincide: (p) => p.nombre === 'SARA JULIANA MARTINEZ LOPEZ',
+  },
+  {
+    icono: 'fabricaDesarrollo',
+    nombre: 'Desarrollo',
+    coincide: (p) => p.nombre === 'JOHAN SEBASTIAN DAZA SARMIENTO',
+  },
+  {
+    icono: 'fabricaMarketing',
+    nombre: 'Marketing',
+    coincide: (p) => p.nombre === 'FELIPE GUERRERO BUENAVENTURA',
+  },
+];
+
+/** Igual que normalizePersonName del frontend: mayúsculas, sin tildes, espacios colapsados. */
+function normalizarIdentidad(texto: string): string {
+  return String(texto ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Identidad (icono, color y nombre) del equipo que encabeza una persona, si el aplicativo la define. */
+export function identidadDeLider(persona: {
+  id: string;
+  fullName: string;
+  roleName: string;
+}): { icono: string; color: string; nombre: string } | null {
+  const p = {
+    id: String(persona.id),
+    nombre: normalizarIdentidad(persona.fullName),
+    cargo: normalizarIdentidad(persona.roleName),
+  };
+  const regla = PDF_LIDERES.find((r) => r.coincide(p));
+  if (!regla) return null;
+  const color = PDF_EQUIPOS.find((e) => e.icono === regla.icono)?.color ?? '';
+  return { icono: regla.icono, color, nombre: regla.nombre };
+}
+
 /** Sección de la Dirección (la raíz) según su área. */
 export function seccionDireccion(areaName: string): PdfSeccion {
   const { seccion } = seccionDeArea(areaName);

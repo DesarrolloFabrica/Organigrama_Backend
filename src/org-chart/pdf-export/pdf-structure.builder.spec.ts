@@ -29,6 +29,7 @@ import {
   type PdfFuentePersona,
 } from './pdf-structure.builder';
 import {
+  identidadDeLider,
   nombreVisible,
   seccionDeArea,
   tipoTitulo,
@@ -323,5 +324,97 @@ describe('utilidades de presentación', () => {
       clave: 'area-area-nueva-de-pruebas',
       seccion: { icono: '' },
     });
+  });
+});
+
+describe('identidad del aplicativo (mismas reglas que el frontend vigente)', () => {
+  it.each([
+    [
+      '601',
+      'COORDINADOR ESCUELA INGENIERIAS',
+      'escuelaIngenierias',
+      'Escuela de Ingenierías',
+    ],
+    [
+      '601',
+      'COORDINADOR ESCUELA DE INGENIERIA',
+      'escuelaIngenierias',
+      'Escuela de Ingenierías',
+    ],
+    [
+      '1078',
+      'COORDINADOR  ESCUELA TRANSVERSALES',
+      'escuelaTransversales',
+      'Escuela de Transversales',
+    ],
+    [
+      '1079',
+      'COORDINADOR ESCUELA TRANSFORMACIÓN NEGOCIOS',
+      'escuelaNegocios',
+      'Escuela de Negocios',
+    ],
+    [
+      '1079',
+      'COORDINADOR ESCUELA DE NEGOCIOS',
+      'escuelaNegocios',
+      'Escuela de Negocios',
+    ],
+    [
+      '1080',
+      'COORDINADOR ESCUELA BELLAS ARTES',
+      'escuelaBellasArtes',
+      'Escuela de Bellas Artes',
+    ],
+    [
+      '1297',
+      'COORDINADOR ESCUELA TRANSFORMACIÓN EMPRESARIAL',
+      'escuelaTransformacion',
+      'Escuela de Transformación Empresarial',
+    ],
+  ])('escuela: persona %s con cargo «%s» → %s', (id, cargo, icono, nombre) => {
+    expect(
+      identidadDeLider({ id, fullName: 'Nombre Sintético', roleName: cargo }),
+    ).toMatchObject({ icono, nombre });
+  });
+
+  it('el cargo solo no basta: otra persona con el mismo cargo no hereda el emblema (como el frontend)', () => {
+    expect(
+      identidadDeLider({
+        id: '9999',
+        fullName: 'X',
+        roleName: 'COORDINADOR ESCUELA INGENIERIAS',
+      }),
+    ).toBeNull();
+    expect(
+      identidadDeLider({ id: '601', fullName: 'X', roleName: 'ANALISTA' }),
+    ).toBeNull();
+  });
+
+  it('Fábrica: un agrupador de core.school que no es escuela no se presenta como «Escuela de …»', () => {
+    const filas: Fila[] = [
+      ...FILAS.filter((f) => !['21', '22', '25'].includes(f[0])),
+      [
+        '21',
+        ['20'],
+        FAB,
+        'Lina Datos',
+        'LIDER DE CONTENIDOS ACADEMICOS',
+        'DATOS',
+      ],
+      ['22', ['21'], FAB, 'Iván Desarrollador', 'DESARROLLADOR', 'DATOS'],
+    ];
+    const fab = construirEstructuraPdf(fuente(filas)).coordinaciones.find(
+      (c) => c.clave === 'fabrica',
+    )!;
+    const nombres = fab.equipos.map((e) => e.nombre);
+    expect(nombres).toContain('Datos');
+    expect(nombres.some((n) => n.startsWith('Escuela'))).toBe(false);
+  });
+
+  it('Operación Académica: sin regla del aplicativo, el agrupador core.school sí es «Escuela de …»', () => {
+    const oa = construirEstructuraPdf(fuente()).coordinaciones.find(
+      (c) => c.clave === 'operacionAcademica',
+    )!;
+    expect(oa.equipos[0].nombre).toBe('Escuela de Ingenierias');
   });
 });

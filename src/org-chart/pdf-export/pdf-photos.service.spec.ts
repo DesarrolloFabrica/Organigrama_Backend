@@ -35,7 +35,8 @@ const ENV = {
   PUBLIC_ASSET_BASE_URL: 'https://activos.example.test',
   API_PUBLIC_BASE_URL: 'https://api.example.test',
   PDF_PHOTO_ALLOWED_HOSTS: '*.googleusercontent.com,storage.googleapis.com',
-  PDF_PHOTO_TIMEOUT_MS: '150',
+  // Margen amplio: con la suite completa en paralelo, 150 ms resultó inestable.
+  PDF_PHOTO_TIMEOUT_MS: '1000',
   PDF_PHOTO_TOTAL_BUDGET_MS: '5000',
   PDF_PHOTO_MAX_BYTES: '2048',
   PDF_PHOTO_CONCURRENCY: '3',
@@ -158,7 +159,7 @@ describe('PdfPhotosService', () => {
     payloads.set('2', ok(PNG));
     payloads.set('3', ok(HTML)); // dice ser imagen, no lo es
     payloads.set('4', ok(Buffer.alloc(4096, 0xff))); // > 2048 bytes
-    payloads.set('5', ok(JPEG, 400)); // > 150 ms
+    payloads.set('5', ok(JPEG, 3000)); // > 1000 ms
     payloads.set('6', () => Promise.reject(new Error('ECONNRESET')));
     payloads.set('7', ok(Buffer.alloc(0)));
     const r = await servicio.obtener(

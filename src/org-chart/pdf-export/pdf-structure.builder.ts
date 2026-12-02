@@ -30,9 +30,11 @@
  *      documento la cuenta una sola vez.
  *   7. Equipo directo = subordinados directos SIN personas a cargo. Equipo con
  *      líder = subordinado directo CON personas a cargo (recursivo).
- *   8. Nombre del equipo: la escuela del líder (core.school) cuando el líder
- *      «abre» esa escuela (su jefe no tiene la misma); si no, su cargo sin
- *      «LÍDER DE»; si no, «Equipo de <nombre>».
+ *   8. Identidad y nombre del equipo: primero las reglas del aplicativo
+ *      (identidadDeLider, las mismas del frontend vigente: escuelas por id y
+ *      cargo, equipos de Fábrica por persona); si no, el agrupador core.school
+ *      que el líder «abre» («Escuela de X» solo en Operación Académica); si no,
+ *      su cargo sin «LÍDER DE»; si no, «Equipo de <nombre>».
  *   9. Indicadores contados aquí, sin duplicados:
  *        personas  = personas DISTINTAS de toda la estructura (responsable incl.);
  *        staff     = solo los directos sin equipo;
@@ -58,6 +60,7 @@ import {
   PDF_SECCION_ANEXO,
   PDF_SECCION_COORDINACION_GENERAL,
   identidadDeEquipo,
+  identidadDeLider,
   nombreVisible,
   seccionDeArea,
   seccionDireccion,
@@ -215,16 +218,37 @@ export function construirEstructuraPdf(
   const profundidadMax = (n: Nodo): number =>
     Math.max(n.profundidad, ...n.hijos.map(profundidadMax));
 
-  const nombreEquipo = (liderId: string, jefeId: string | null): string => {
+  /**
+   * Nombre del equipo (regla 8). Primero la identidad del aplicativo
+   * (identidadDeLider: mismas reglas que el frontend vigente). Si no hay, el
+   * agrupador de core.school del líder cuando él lo «abre»: «Escuela de X»
+   * solo en Operación Académica o si ya se llama «Escuela…» (en otras
+   * coordinaciones core.school agrupa equipos, p. ej. «DATOS» en Fábrica, y
+   * no es una escuela). Después el cargo sin «LÍDER DE» y, por último,
+   * «Equipo de <nombre>».
+   */
+  const nombreEquipo = (
+    liderId: string,
+    jefeId: string | null,
+    claveCoord: string,
+  ): string => {
     const lider = elegibles.get(liderId)!;
+    const identidad = identidadDeLider({
+      id: liderId,
+      fullName: lider.fullName,
+      roleName: lider.roleName,
+    });
+    if (identidad) return identidad.nombre;
     const escuela = lider.schoolName?.trim() ?? '';
     const escuelaJefe = jefeId
       ? (elegibles.get(jefeId)?.schoolName?.trim() ?? '')
       : '';
     if (escuela && normalizar(escuela) !== normalizar(escuelaJefe)) {
-      return normalizar(escuela).startsWith('ESCUELA')
-        ? tipoTitulo(escuela)
-        : `Escuela de ${tipoTitulo(escuela)}`;
+      if (normalizar(escuela).startsWith('ESCUELA')) return tipoTitulo(escuela);
+      if (claveCoord === 'operacionAcademica') {
+        return `Escuela de ${tipoTitulo(escuela)}`;
+      }
+      return tipoTitulo(escuela);
     }
     const m = /^L[IÍ]DER\s+(?:(?:DE|DEL)\s+)?(.+)$/i.exec(
       lider.roleName.trim(),
@@ -240,8 +264,14 @@ export function construirEstructuraPdf(
     claveCoord: string,
     nivel: number,
   ): PdfEquipo => {
-    const nombre = nombreEquipo(n.id, jefeId);
-    const identidad = identidadDeEquipo(claveCoord, nombre);
+    const nombre = nombreEquipo(n.id, jefeId, claveCoord);
+    const lider = elegibles.get(n.id)!;
+    const identidad =
+      identidadDeLider({
+        id: n.id,
+        fullName: lider.fullName,
+        roleName: lider.roleName,
+      }) ?? identidadDeEquipo(claveCoord, nombre);
     return {
       lider: persona(n.id),
       nombre,
