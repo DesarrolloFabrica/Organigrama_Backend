@@ -22,6 +22,8 @@
  * Uso:
  *   node test/qa/pdf-export/medir-arquitecturas.cjs --montaje anterior|nueva
  *        [--pdfs 3] [--trabajadores 4] [--segundos 20] [--cpus-render 2]
+ *        [--imagen-backend organigrama-backend:fase6-ligero] [--puerto-fotos 5199]
+ *        (fase 7.3: --puerto-fotos 5198 sirve la copia en alta resolución)
  * Requiere: base organigrama_qa_pdf (5436), servidor de fotos QA (5199),
  * backend QA en 3024 (solo para obtener el token de dev-login), las imágenes
  * y las claves locales de qa-pdf-servicio/claves.
@@ -36,6 +38,8 @@ const arg = (n, d) => {
   const i = process.argv.indexOf(`--${n}`);
   return i > 0 ? process.argv[i + 1] : d;
 };
+const IMAGEN_BACKEND = arg('imagen-backend', 'organigrama-backend:fase6-ligero');
+const PUERTO_FOTOS = arg('puerto-fotos', '5199');
 const MONTAJE = arg('montaje', 'nueva');
 const PDFS = Number(arg('pdfs', '3'));
 const TRABAJADORES = Number(arg('trabajadores', '4'));
@@ -63,7 +67,7 @@ process.on('exit', () => fs.rmSync(path.dirname(ENV_FILE), { recursive: true, fo
 
 const BASE_API = [
   '--env-file', ENV_FILE, '-e', 'PORT=8080', '-e', 'DB_HOST=host.docker.internal',
-  '-e', 'PUBLIC_ASSET_BASE_URL=http://host.docker.internal:5199', '-e', 'CORS_ORIGIN=http://localhost:5178', '-e', 'AUTH_JWT_SECRET=',
+  '-e', `PUBLIC_ASSET_BASE_URL=http://host.docker.internal:${PUERTO_FOTOS}`, '-e', 'CORS_ORIGIN=http://localhost:5178', '-e', 'AUTH_JWT_SECRET=',
 ];
 const ENDURECIDO = ['--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=512m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '256'];
 
@@ -93,7 +97,7 @@ const CONTENEDORES =
             '-e', 'PDF_RENDER_URL=http://renderizador:8080', '-e', 'PDF_RENDER_AUTH=clave-local',
             '-e', 'PDF_RENDER_AUDIENCIA=http://renderizador-qa.local', '-e', 'PDF_RENDER_INVOCADOR=organigrama-backend@qa.local',
             '-e', 'PDF_RENDER_CLAVE_PRIVADA=/claves/privada.pem',
-            '-v', `${path.join(CLAVES, 'privada.pem')}:/claves/privada.pem:ro`, 'organigrama-backend:fase6-ligero',
+            '-v', `${path.join(CLAVES, 'privada.pem')}:/claves/privada.pem:ro`, IMAGEN_BACKEND,
           ],
         },
       ];

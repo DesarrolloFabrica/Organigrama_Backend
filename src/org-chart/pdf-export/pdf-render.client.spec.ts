@@ -138,6 +138,35 @@ describe('PdfRenderClient', () => {
     expect(Number(carga.exp) - Number(carga.iat)).toBeLessThanOrEqual(300);
   });
 
+  it('desglose de tiempos (fase 7.3): cliente medido y etapas que informa el renderizador', async () => {
+    const { c } = cliente(() =>
+      Promise.resolve(
+        respuestaPdf(PDF, {
+          'x-pdf-ms-lectura': '12',
+          'x-pdf-ms-maquetacion': '600',
+          'x-pdf-ms-impresion': '300',
+        }),
+      ),
+    );
+    const r = await c.generar(CONFIG, {
+      modelo: MODELO,
+      fotos: new Map([['7', foto(100)]]),
+      grandes: new Set(),
+    });
+    expect(r.msDesglose).toEqual({
+      preparacion: expect.any(Number) as number,
+      espera: expect.any(Number) as number,
+      descarga: expect.any(Number) as number,
+      lecturaRender: 12,
+      maquetacion: 600,
+      impresion: 300,
+    });
+    const d = r.msDesglose!;
+    expect(d.preparacion + d.espera + d.descarga).toBeLessThanOrEqual(
+      r.msLlamada + 2,
+    );
+  });
+
   it('las fotos que no caben en el tamaño máximo no se envían (retratos grandes primero)', async () => {
     const { c, llamadas } = cliente(() => Promise.resolve(respuestaPdf()));
     const r = await c.generar(

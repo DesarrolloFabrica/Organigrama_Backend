@@ -69,6 +69,23 @@ export type PdfGeneracion = {
   msRender: number;
   /** Tiempo total de la llamada (envío + render + recepción). */
   msLlamada: number;
+  /**
+   * Desglose de la llamada (fase 7.3; solo tiempos):
+   *  - preparacion: serializar modelo y multipart en el backend;
+   *  - espera: desde el envío hasta las cabeceras de la respuesta (subida +
+   *    trabajo completo del renderizador);
+   *  - descarga: recepción del PDF;
+   *  - lecturaRender / maquetacion / impresion: lo que informa el renderizador
+   *    (lectura del cuerpo, paginación en Chromium y generación del PDF).
+   */
+  msDesglose?: {
+    preparacion: number;
+    espera: number;
+    descarga: number;
+    lecturaRender: number;
+    maquetacion: number;
+    impresion: number;
+  };
   /** Detalle de avisos SOLO si PDF_RENDER_DIAGNOSTICO (QA). Contiene textos del documento: no se registra. */
   avisosDetalle?: Array<{ pagina: number; clase: string; texto: string }>;
 };
@@ -192,6 +209,9 @@ export class PdfRenderClient {
     const cuerpo = new Uint8Array(await serializado.arrayBuffer());
     const tipoCuerpo = serializado.headers.get('content-type') ?? '';
     const bytesEnviados = cuerpo.byteLength;
+    const msPreparacion = Date.now() - t0;
+    let tEnvio = 0;
+    let tCabeceras = 0;
 
     let token: string;
     try {
@@ -205,6 +225,7 @@ export class PdfRenderClient {
 
     let r: Response;
     try {
+      tEnvio = Date.now();
       r = await this.descargar(
         new URL('/v1/render', config.renderUrl).toString(),
         {
@@ -244,6 +265,7 @@ export class PdfRenderClient {
       );
     }
 
+    tCabeceras = Date.now();
     let pdf: Buffer;
     try {
       pdf = await leerConTope(r, config.renderMaxRespuestaBytes);
@@ -289,6 +311,14 @@ export class PdfRenderClient {
       msFotos: numero(r.headers, 'x-pdf-ms-fotos'),
       msRender: numero(r.headers, 'x-pdf-ms-render'),
       msLlamada: Date.now() - t0,
+      msDesglose: {
+        preparacion: msPreparacion,
+        espera: tCabeceras - tEnvio,
+        descarga: Date.now() - tCabeceras,
+        lecturaRender: numero(r.headers, 'x-pdf-ms-lectura'),
+        maquetacion: numero(r.headers, 'x-pdf-ms-maquetacion'),
+        impresion: numero(r.headers, 'x-pdf-ms-impresion'),
+      },
       avisosDetalle,
     };
   }

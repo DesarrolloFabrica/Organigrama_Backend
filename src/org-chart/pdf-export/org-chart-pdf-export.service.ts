@@ -172,6 +172,10 @@ export class OrgChartPdfExportService {
         `anexo=${modelo.anexo?.personas ?? 0} fotos=${stats.fotosIncrustadas} ` +
         `omitidas=${JSON.stringify(stats.fotosOmitidas)} enviados=${g.bytesEnviados} ` +
         `ms(datos=${msDatos} fotos=${stats.msFotos} render=${stats.msRender} llamada=${g.msLlamada}) ` +
+        `desglose(obtencionFotos=${msObtencion} preparacion=${g.msDesglose?.preparacion ?? -1} ` +
+        `espera=${g.msDesglose?.espera ?? -1} descarga=${g.msDesglose?.descarga ?? -1} ` +
+        `lecturaRender=${g.msDesglose?.lecturaRender ?? -1} fotosRender=${g.msFotos} ` +
+        `maquetacion=${g.msDesglose?.maquetacion ?? -1} impresion=${g.msDesglose?.impresion ?? -1}) ` +
         `avisosMaquetacion=${stats.avisosMaquetacion} bloqueadas=${stats.solicitudesBloqueadas}`,
     );
     return { buffer: g.pdf, personas: modelo.total, stats };

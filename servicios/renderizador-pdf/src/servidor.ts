@@ -155,6 +155,8 @@ export function crearServidor(config: ConfigRenderizador) {
         'X-Pdf-Ms-Lectura': String(tLectura),
         'X-Pdf-Ms-Fotos': String(r.msFotos),
         'X-Pdf-Ms-Render': String(r.msRender),
+        'X-Pdf-Ms-Maquetacion': String(r.msMaquetacion),
+        'X-Pdf-Ms-Impresion': String(r.msImpresion),
         // Solo en QA (RENDER_PERMITIR_DIAGNOSTICO): detalle de avisos para revisar la maquetación.
         ...(diagnostico ? { 'X-Pdf-Avisos-Detalle': Buffer.from(JSON.stringify(r.avisos.slice(0, 40))).toString('base64') } : {}),
       });
@@ -171,6 +173,8 @@ export function crearServidor(config: ConfigRenderizador) {
         msLectura: tLectura,
         msFotos: r.msFotos,
         msRender: r.msRender,
+        msMaquetacion: r.msMaquetacion,
+        msImpresion: r.msImpresion,
       };
     } finally {
       activos -= 1;

@@ -117,17 +117,12 @@ const NOMBRES = psql("select string_agg(distinct full_name, '|') from core.perso
   .split('|')
   .filter(Boolean);
 /**
- * Excepción PREEXISTENTE, ajena al PDF (c4a7bf7, may-2026): OrgChartService
- * registra el nombre de la raíz del organigrama en cada GET /api/org-chart
- * («[OrgFase1] Root seleccionado …»). Se informa aparte (riesgo pendiente) y
- * no oculta fugas nuevas: cualquier otra línea con un nombre falla.
+ * Sin excepciones: desde la fase 7.3, OrgChartService ya no registra el
+ * nombre de la raíz («[OrgFase1] Root seleccionado: id=…»). Cualquier línea
+ * del log con un nombre de persona o una URL de foto es una falla.
  */
-const PREEXISTENTE = /\[OrgFase1\] (Root seleccionado|CONFLICTO)/;
-let lineasPreexistentes = 0;
 function fugaEnLog(texto) {
-  const todas = texto.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
-  lineasPreexistentes += todas.filter((l) => PREEXISTENTE.test(l)).length;
-  const limpio = todas.filter((l) => !PREEXISTENTE.test(l)).join('\n');
+  const limpio = texto.replace(/\x1b\[[0-9;]*m/g, '');
   const nombre = NOMBRES.find((n) => limpio.includes(n));
   if (nombre) return [`nombre de persona (${nombre.length} caracteres)`];
   return /.{0,120}(qa-fotos|googleusercontent|data:image).{0,40}/.exec(limpio);
@@ -263,7 +258,6 @@ const saludRender = async () => (await fetch('http://127.0.0.1:3040/salud')).jso
     }
   }
 
-  console.log(`\nNota: líneas PREEXISTENTES con el nombre de la raíz ([OrgFase1], ajenas al PDF): ${lineasPreexistentes}`);
   falso.srv.close();
   fs.rmSync(dirClave, { recursive: true, force: true });
   console.log(`\n${fallas ? `${fallas} FALLAS` : 'todas las comprobaciones OK'}`);

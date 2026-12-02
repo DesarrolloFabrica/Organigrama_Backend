@@ -121,9 +121,19 @@ test('tras errores y cancelaciones, el contador de activos vuelve a 0', async ()
   const p = fetch(`${srv.url}/v1/render`, { method: 'POST', headers: auth(), body: formulario(modeloMinimo()), signal: control.signal }).catch(() => null);
   setTimeout(() => control.abort(), 150);
   await p;
-  await new Promise((r) => setTimeout(r, 500));
-  const j = (await (await fetch(`${srv.url}/salud`)).json()) as { activos: number };
-  assert.equal(j.activos, 0);
+  // Se espera la CONDICIÓN (turno liberado), no un tiempo fijo: antes se
+  // dormía 500 ms y con la CPU saturada el turno aún no se había liberado,
+  // lo que además hacía fallar en cascada las dos pruebas siguientes (fase
+  // 7.3). Esta prueba comprueba que el contador no se pierde; la rapidez de
+  // la cancelación la comprueba, de forma determinista, cancelacion.test.ts.
+  const limite = Date.now() + 10_000;
+  let activos = -1;
+  while (Date.now() < limite) {
+    activos = ((await (await fetch(`${srv.url}/salud`)).json()) as { activos: number }).activos;
+    if (activos === 0) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(activos, 0);
   const r = await enviar(formulario(modeloMinimo()));
   assert.equal(r.status, 200);
   await r.arrayBuffer();

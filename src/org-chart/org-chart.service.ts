@@ -390,12 +390,13 @@ export class OrgChartService {
     if (directorCandidates.length > 1) {
       this.log.warn(
         `[OrgFase1] CONFLICTO: ${directorCandidates.length} personas activas con rol Director (ILIKE). ` +
-          `Se seleccionó id=${directorCandidates[0].id} — "${directorCandidates[0].full_name}". ` +
+          // Solo el id: el nombre es un dato personal innecesario en el log (fase 7.3).
+          `Se seleccionó id=${directorCandidates[0].id}. ` +
           `Revisar duplicidad en Core.`,
       );
     } else {
       this.log.log(
-        `[OrgFase1] Root seleccionado: id=${directorCandidates[0].id} — "${directorCandidates[0].full_name}"`,
+        `[OrgFase1] Root seleccionado: id=${directorCandidates[0].id}`,
       );
     }
 

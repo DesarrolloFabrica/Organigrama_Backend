@@ -119,6 +119,10 @@ function caso(env) {
   return JSON.parse(linea);
 }
 
+// Fase 7.3: la misma sonda se reutiliza en Cloud Run (verificar-renderizador-cloud-run.cjs).
+module.exports = { DENTRO };
+if (require.main !== module) return;
+
 let fallas = 0;
 const ok = (n, c, d = '') => {
   if (!c) fallas += 1;

@@ -52,7 +52,12 @@ export type ResultadoRender = {
   fotosIncrustadas: number;
   fotosDanadas: number;
   msFotos: number;
+  /** Maquetación + impresión (compatibilidad). */
   msRender: number;
+  /** Paginación en Chromium: carga del HTML hasta que la plantilla termina (fase 7.3). */
+  msMaquetacion: number;
+  /** Generación del PDF (`page.pdf`) (fase 7.3). */
+  msImpresion: number;
   /** Textos que no caben en su caja (control de calidad; debería ser 0). Contienen datos: no se registran. */
   avisos: Aviso[];
   /** Intentos de la página de salir a la red (bloqueados). Debería ser 0. */
@@ -134,9 +139,16 @@ export class MotorPdf {
     entrada.senal.addEventListener('abort', cancelar, { once: true });
     try {
       const trabajo = (async () => {
+        // Ya cancelada (el aviso «abort» no se repite): no se abre Chromium.
+        if (entrada.senal.aborted) throw new ErrorRender('PDF_CANCELADO', 499, 'Solicitud cancelada.');
         const browser = await this.navegador();
         if (entrada.senal.aborted) throw new ErrorRender('PDF_CANCELADO', 499, 'Solicitud cancelada.');
         contexto = await contextoAislado(browser, contador);
+        // Cancelada MIENTRAS se creaba el contexto: `cancelar` no tenía nada que
+        // cerrar. Sin esta comprobación el documento se generaba completo y
+        // retenía el turno (fase 7.3, test/cancelacion.test.ts). El finally
+        // cierra este contexto.
+        if (entrada.senal.aborted) throw new ErrorRender('PDF_CANCELADO', 499, 'Solicitud cancelada.');
         const page = await contexto.newPage();
 
         const t0 = Date.now();
@@ -168,7 +180,10 @@ export class MotorPdf {
         if (resultado.listo.paginas > this.config.maxPaginas) {
           throw new ErrorRender('PDF_DEMASIADAS_PAGINAS', 422, `El documento supera ${this.config.maxPaginas} páginas.`);
         }
+        const msMaquetacion = Date.now() - t1;
+        const t2 = Date.now();
         const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+        const msImpresion = Date.now() - t2;
         return {
           pdf,
           paginas: resultado.listo.paginas,
@@ -176,6 +191,8 @@ export class MotorPdf {
           fotosDanadas: danadas,
           msFotos,
           msRender: Date.now() - t1,
+          msMaquetacion,
+          msImpresion,
           avisos: resultado.listo.avisos ?? [],
           solicitudesBloqueadas: contador.bloqueadas,
         };

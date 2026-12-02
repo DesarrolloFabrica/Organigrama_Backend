@@ -603,6 +603,292 @@ Pasos del borrado seguro (paso 16):
 4. **Tamaño de la solicitud.** Con variantes de Google, una solicitud real pesa 15,3 MB de un máximo de 30 MiB. Si el organigrama se duplicara con retratos grandes, las fotos sobrantes saldrían como iniciales (`limite-envio`), sin fallar.
 5. **Textos.** Siguen siendo borradores (`aprobado: false`), configurables en `pdf-texts.config.ts` sin tocar el renderizador.
 6. **Foto del Director.** Mide 240 px; hay que subirla al bucket (**[A]**) y conviene pedir un original mayor.
-7. **Log preexistente con el nombre de la raíz** (§7). Va en otro cambio.
-8. **Cuenta de ejecución del backend.** Es la de cómputo por defecto (§3.1); se recomienda una dedicada.
+7. **Log preexistente con el nombre de la raíz** (§7). **Resuelto en la fase 7.3** (§14.6).
+8. **Cuenta de ejecución del backend.** Es la de cómputo por defecto, compartida por 9 servicios (§14.5); se recomienda una dedicada. No bloquea el PDF si se confirma el ingreso `internal`.
 9. **17 pruebas MC1 que ya fallaban.** Siguen identificadas aparte (`docs/EXPORTADOR-PDF.md` §13); no ocultan regresiones, porque el diff de nombres sale idéntico.
+10. **Integración con producción.** Antes de desplegar hay que integrar 06ecd19 y b3d2927 (§14.1), sin conflictos.
+11. **Endpoints lentos del mapa.** `team/1144` y `summary/general-areas` tienen p95 de 2 a 6 s con o sin PDF (§14.3). Es una intervención aparte.
+
+
+---
+
+## 14. Fase 7.3 (2-dic-2026): cierre técnico antes del despliegue
+
+Todo en local y en Docker. No se creó ningún recurso de Google Cloud y no se cambió ningún permiso. Las consultas a producción fueron solo de lectura: revisiones, tráfico, variables puntuales, red e IAM.
+
+### 14.1 Base y producción
+
+| | Rama | Commit |
+|---|---|---|
+| Backend | `feat/pdf-renderizador-independiente-20261202` | 8fe7381, más esta fase |
+| Frontend | `feat/exportador-pdf-20261201` | 6e69af2 (sin cambios) |
+| Producción, backend | revisión `organigrama-backend-robusto-06ecd19` | 100 %, desde el 2-dic 15:15 UTC; sin revisiones nuevas |
+| Producción, frontend | revisión `organigrama-frontend-robusto-b3d2927` | 100 %; sin revisiones nuevas |
+
+**Antes de desplegar hay que integrar 06ecd19 y b3d2927.**
+
+- Las ramas del PDF **no incluyen** esos commits (vacantes por mayoría, publicados el 2-dic).
+- `git merge-tree` no muestra conflictos en ninguno de los dos repositorios.
+- La integración no está hecha: es una fusión y requiere autorización.
+
+Referencia visual conservada con SHA256: `datos-reales-pdf/fase72-referencia/`, con el PDF y la vista de la fase 7.2.
+
+### 14.2 Pruebas intermitentes del renderizador: causa y corrección
+
+**Síntoma.** Con la suite del backend corriendo a la vez fallaban tres pruebas de `servidor.test.ts`:
+
+- «contador de activos vuelve a 0»;
+- «/v1/estado»;
+- «render con grupos».
+
+**Causa raíz: un defecto real del renderizador, más una prueba frágil.**
+
+1. **Defecto: cancelación perdida.**
+   - Si la solicitud se cancelaba **mientras se creaba el contexto aislado de Chromium**, el aviso de cancelación no tenía contexto que cerrar.
+   - El documento se generaba completo y retenía el turno.
+   - Además, una solicitud ya cancelada abría Chromium antes de descartarse.
+2. **Prueba frágil.** Cancelaba a los 150 ms y dormía **500 ms fijos** antes de exigir `activos=0`.
+   - Con la CPU saturada, la creación del contexto se alarga y la cancelación caía en la ventana del defecto: el turno seguía ocupado hasta terminar el render.
+   - Con `maxActivos=1`, las dos pruebas siguientes fallaban **en cascada**: `ocupado: true` y 429 en 148 ms. Es una dependencia entre pruebas a través del servidor compartido.
+
+**Factores descartados:**
+
+- **Memoria:** 8–12 GB libres durante los fallos.
+- **Arranque de Chromium:** el navegador ya estaba abierto por pruebas previas.
+- **Límites de tiempo:** las pruebas fallaban en milisegundos, no por agotar un límite.
+
+**Mediciones** (experimento controlado: 16 núcleos, procesos de carga sintética; tiempo hasta liberar el turno tras cancelar):
+
+| Carga | Sin corrección | Con corrección |
+|---|---|---|
+| 0 procesos | 2–96 ms | — |
+| 16 procesos | **hasta 1838 ms** (render completo), cancelando a los 0–50 ms | ≤ 113 ms |
+| 32 procesos | **hasta 3702 ms** | ≤ 753 ms (crear el contexto bajo carga) |
+| `servidor.test.ts` con 32 procesos de carga | **4 de 4 corridas fallan** (las mismas 3 pruebas) | **4 de 4 pasan** |
+| Suite completa del renderizador junto con la suite del backend | fallaba (fase 7.2) | 3 de 3 pasan (50/50) |
+
+**Corrección:**
+
+- **`motor.ts`:** comprueba la cancelación antes de abrir Chromium y justo después de crear el contexto; el `finally` cierra ese contexto.
+- **Prueba de regresión determinista `test/cancelacion.test.ts`:** amplía la ventana retrasando la creación del contexto 400 ms. Con el código anterior falla: genera el PDF completo y abre Chromium para una solicitud ya cancelada.
+- **`servidor.test.ts`:** espera la **condición** (turno liberado), con un límite de 10 s, en lugar de un tiempo fijo.
+  - No se amplió ningún tiempo máximo del producto ni se quitó ninguna verificación.
+  - La rapidez de la cancelación la comprueba `cancelacion.test.ts`.
+
+### 14.3 Rendimiento definitivo
+
+**Herramientas** (nuevas, solo QA):
+
+- `test/qa/pdf-export/perf-preload.cjs` instrumenta el backend sin tocar su código:
+  - retraso del *event loop*, memoria y CPU cada 250 ms;
+  - duración de cada etapa.
+- `test/qa/pdf-export/medir-rendimiento.cjs` corre las fases con 4 clientes de la API.
+- **Desglose fino** (solo números, también útil en producción):
+  - el cliente del backend informa `preparacion`, `espera` y `descarga`;
+  - el renderizador añade las cabeceras `X-Pdf-Ms-Maquetacion` y `X-Pdf-Ms-Impresion`;
+  - todo queda en la línea `desglose(…)` del log del backend.
+
+**Datos de prueba:** base QA sintética de 197 personas, con una copia en **alta resolución** de los retratos sintéticos (720×900, 98 KB de media, 16,7 MB). El envío es mayor que el real (15,3 MB para 195 fotos), así que el escenario es conservador.
+
+**Backend limitado a 1 núcleo** (como 1 vCPU de Cloud Run). Latencia de la API en ms y recursos del backend:
+
+| Fase | API p50 / p95 / p99 / máx | *Event loop* p99 | Memoria RSS máx. | CPU media / máx. |
+|---|---|---|---|---|
+| Sin PDF | 58 / 5862 / 6036 / 6036 | 71 ms | 320 MB | 29 % / 78 % |
+| 1 PDF, fotos sin caché | 49 / 5710 / 5811 / 5811 | 227 ms | 424 MB | 35 % / 95 % |
+| 3 PDF seguidos, fotos en caché | 35 / 4712 / 4956 / 5062 | 196 ms | 494 MB | 30 % / 91 % |
+| 3 PDF simultáneos | 32 / 3746 / 4381 / 4511 | 210 ms | 598 MB | 32 % / 92 % |
+| Renderizador saturado | 34 / 6047 / 7630 / 7944 | 267 ms | 572 MB | 22 % / 61 % |
+| Después | 31 / 3644 / 3790 / 3935 | 42 ms | 528 MB | 27 % / 69 % |
+| Errores de la API | 0 en todas las fases | | | |
+
+**Origen de los picos de ~5 s: dos endpoints del mapa, no el PDF.**
+
+| Endpoint (sin PDF) | p50 | p95 |
+|---|---|---|
+| `GET /api/org-chart/team/1144` (equipo del Director) | 4394 ms | 6036 ms |
+| `GET /api/org-chart/summary/general-areas` | 1742 ms | 2171 ms |
+| `root`, `search`, `person`, `change-token`, `health` | 14–66 ms | 72–926 ms |
+
+- Esos dos endpoints son lentos con o sin PDF; con 3 PDF simultáneos miden 3483 / 4381 y 1870 / 1953 ms (p50 / p95).
+- Los demás se mantienen en decenas de ms durante los PDF: p95 ≤ 65 ms con 3 simultáneos.
+- El *event loop* del backend nunca supera 0,27 s (p99 por ventana). Los segundos de espera son de entrada y salida dentro de esos endpoints, no de bloqueo por el PDF.
+- Mejorarlos es una intervención aparte, del mapa.
+
+**Desglose de un PDF** (backend en 1 núcleo, renderizador en Docker con 2 vCPU; ms):
+
+| Etapa | En frío | En caliente (3 corridas) |
+|---|---|---|
+| Autorización | 2–3 | 2–3 |
+| Lectura de datos (SQL e instantánea) | 109 | 48–69 |
+| Modelo del documento | 19 | 9–22 |
+| Obtención de fotos (backend) | **4642** | 437–1266 |
+| Comprobación previa del renderizador (en paralelo con las fotos) | — | 15–19 |
+| Preparación y serialización (modelo y multipart, 16 MB) | 529 | 224–263 |
+| Lectura del cuerpo en el renderizador | 641 | 473–705 |
+| Fotos en Chromium (decodificar, reducir y recomprimir) | **4301** | **3811–3935** |
+| Paginación (maquetación) | 1791 | 1538–1799 |
+| Generación del PDF (`page.pdf`) | **3099** | **3044–3258** |
+| Transferencia y otros (espera − renderizador) | ~1100 | ~800–1000 |
+| Recepción del PDF (4,9 MB) | 295 | 220–317 |
+| Auditoría | 12 | 7–10 |
+| Entrega al cliente (total − exportación en el servidor) | ~140 | ~100–130 |
+| **Total** | **16,7 s** | **10,7–11,5 s** |
+
+- **3 simultáneos:** 14,2 / 24,4 / 35,9 s. La cola del backend los atiende de uno en uno y quien espera no retiene memoria: el turno se toma antes de leer.
+- **Renderizador saturado:** `503 PDF_BUSY` en 1,6 s.
+  - Se pierden las fotos ya obtenidas. En Cloud Run, con concurrencia 1, otra instancia atendería.
+  - La comprobación previa no usa el campo `ocupado`, porque en Cloud Run cada solicitud puede ir a otra instancia.
+- **Renderizador caído:** `503 PDF_RENDER_UNAVAILABLE` en 89 ms.
+
+**Docker con los límites de producción** (backend en 1 vCPU y 512 MiB; renderizador en 2 vCPU y 2 GiB; fotos en alta resolución):
+
+- backend: **234 MiB de pico** (112 en reposo);
+- renderizador: 794 MiB de pico (18 en reposo);
+- PDF en frío 16,8 s y en caliente 12,2 s;
+- 0 errores de la API.
+
+Con fotos reales, 512 MiB tienen margen.
+
+**Optimización evaluada y descartada.** Decodificar en paralelo las fotos de cada lote en Chromium dio 2,6–3,1 s frente a 2,8–3,2 s, dentro del ruido. Se revirtió: la etapa la dominan la recompresión y el paso de los datos a la página, no la decodificación.
+
+**Optimizaciones posibles, no aplicadas:**
+
+- **Paginación e impresión** (~5 s): son el motor de Chromium.
+- **Obtención de fotos en frío** (~4,6 s, concurrencia 4): se puede subir `PDF_PHOTO_CONCURRENCY`, a decidir con el límite de llamadas al directorio de Google.
+- **Caché de fotos:** no tiene límite de tamaño y dura 24 h en producción; con ~200 fotos son ~15 MB.
+
+### 14.4 Seguridad y aislamiento: dónde está verificado cada control
+
+| Control | Local (Node/Windows) | Docker (imagen final) | Solo en Cloud Run |
+|---|---|---|---|
+| Autenticación entre servicios: firma RS256, emisor, audiencia, vigencia, `email_verified`, invocadores | ✔ `autenticacion.test.ts` (JWKS simulado) | ✔ clave local, `probar-fallos` (otra identidad, clave ajena, audiencia) | Tokens reales de Google con el JWKS real y el frente IAM (`run.invoker`) |
+| Identidades autorizadas (`RENDER_AUTH_INVOCADORES`) | ✔ | ✔ 403 a otra identidad | Que la identidad del backend sea la esperada |
+| Tamaño máximo de la solicitud, del JSON y de las fotos | ✔ 413/400 antes de Chromium | ✔ | Límite de 32 MiB del frente HTTP/1 |
+| Contrato de datos (partición, claves, tipos, textos) | ✔ `contrato.test.ts` | ✔ | — |
+| Fotos: firma real, dimensiones, píxeles, cantidad, anunciadas | ✔ | ✔ | — |
+| Chromium: sin red, metadatos, loopback, `file://`, WebSocket | ✔ `aislamiento.test.ts` | ✔ 20/20 `probar-aislamiento-chromium` | Metadatos REALES y salida real (sonda en job) |
+| Usuario sin privilegios, sin capacidades, sistema de archivos de solo lectura, `/tmp noexec` | — | ✔ uid 1000, CapEff 0, `/app` de solo lectura, `/tmp` no ejecutable | Equivalentes de gVisor/microVM |
+| Procesos huérfanos y zombis | ✔ | ✔ 0 tras cerrar, `tini` como PID 1 | — |
+| Archivos temporales | — | ✔ tras cerrar el navegador solo queda la caché de fuentes del sistema (108 KB); sin perfiles ni datos del documento | Sistema de archivos efímero |
+| Cancelación y turno | ✔ `cancelacion.test.ts` (nuevo) | ✔ | — |
+| Datos personales en logs | ✔ | ✔ backend 51/51 **sin excepciones**; renderizador solo campos técnicos | Revisar en Cloud Logging tras la primera descarga |
+| Manejo de errores (códigos cortos, sin trazas ni rutas) | ✔ | ✔ 51/51 | — |
+| Auditoría obligatoria antes de entregar | ✔ | ✔ si falla la auditoría: 503 y sin documento | — |
+| Dependencias vulnerables | renderizador: **0** (`npm audit`) | — | — |
+| Sandbox de Chromium en gen2 | — | No arranca con sandbox (esperado) | Probar en gen2 (sonda en job) |
+
+**Dependencias del backend.** `npm audit --omit=dev` informa 11 vulnerabilidades: 2 críticas, 5 altas y 4 moderadas (multer, body-parser, proxy-addr, cross-spawn, typeorm, ws…).
+
+- **No las introduce el PDF:** el `package-lock.json` de la rama es el mismo que el de producción (06ecd19), porque Chromium se añadió en la fase 5 y se quitó en la 6.
+- **Ya están hoy en producción.** Conviene una intervención propia de actualización de dependencias.
+
+**Pruebas preparadas para Cloud Run** (`test/qa/pdf-export/verificar-renderizador-cloud-run.cjs`, no ejecutadas):
+
+- **`--externo --url`:** sin token, con la identidad del operador y en `/v1/render`, se espera 403 (o 404 si el ingreso es `internal`).
+- **`--comandos-job`:** la MISMA sonda de aislamiento, como job de Cloud Run con la imagen, la identidad y la salida del renderizador.
+  - Corre en gen1 sin sandbox y en gen2 con sandbox.
+  - Añade metadatos desde el proceso (la identidad debe ser la cuenta sin roles), salida a Internet (S1 o S2), acceso al JWKS de Google y variables sensibles.
+- **`--analizar`:** evalúa la salida.
+- **Estado:** validado de punta a punta con el contenedor local. Allí solo falla la identidad, porque Docker no tiene servidor de metadatos.
+
+### 14.5 Red e IAM: propuesta definitiva (no aplicada)
+
+**Situación actual** (lectura del 2-dic-2026):
+
+| Recurso | Estado |
+|---|---|
+| VPC | `default` con la subred `default` 10.128.0.0/20, sin Private Google Access |
+| Backend | Conector `organigrama-connector` (10.8.0.0/28, e2-micro, 2–10 instancias) con salida `all-traffic` |
+| Cloud NAT | `organigrama-egress` en `organigrama-router`, para **todas** las subredes |
+| Firewall de salida | Sin reglas |
+| Identidad del backend | La cuenta de cómputo por defecto, **compartida por los 9 servicios Cloud Run del proyecto**: novex, producto, carga-lms, automatización GIF y los frontends |
+| Roles de esa cuenta | `run.developer`, `iam.serviceAccountUser`, `cloudsql.editor`, `artifactregistry.writer` y `logging.logWriter`, a nivel de proyecto |
+| Servicios que salen por la VPC | **Solo `organigrama-backend`** |
+
+**Propuesta:**
+
+| Aspecto | Propuesta |
+|---|---|
+| Cuenta de servicio | `organigrama-pdf-renderer@it-fab-contenido-edu-5.iam.gserviceaccount.com`, **sin ningún rol**. Sin acceso a Cloud SQL, Secret Manager, buckets ni credenciales del backend. |
+| Quién la usa | Quien despliega: `roles/iam.serviceAccountUser` **solo sobre esta cuenta**. |
+| Invocación | `roles/run.invoker` **solo sobre el servicio** para la identidad del backend, y `RENDER_AUTH_INVOCADORES` con esa misma identidad (doble control: frente IAM y verificación propia). |
+| Acceso público | `--no-allow-unauthenticated`; nunca `allUsers` ni `allAuthenticatedUsers`. |
+| Ingreso | **`--ingress internal`, preferente.** El backend ya sale por la VPC con `all-traffic`, y es el **único** servicio del proyecto que lo hace. Con ingreso `internal`, los otros 8 servicios que comparten la identidad del backend **no llegarían** al renderizador aunque esa identidad sea invocadora. La documentación de Google no confirma de forma explícita este caso (conector con `all-traffic` hacia otro servicio Cloud Run), así que **se verifica en el paso 5 del despliegue**. Si no funciona: `--ingress all` más IAM más verificación propia (lo documentado en la fase 6), con el riesgo residual descrito abajo. |
+| Salida, inicio (S1) | Salida por defecto, sin VPC. El documento no puede salir (controles 4 y 5); el proceso Node sí podría. |
+| Salida, estado final (S2) | *Direct VPC egress* `all-traffic` a una **subred nueva y dedicada** (/26) con Private Google Access, la **etiqueta de red** `pdf-renderer` y reglas de firewall de salida por etiqueta: permitir solo el rango de las API de Google necesario para el JWKS y denegar el resto. Hace falta una subred propia porque el Cloud NAT actual da salida a **todas** las subredes: entrar en la subred del backend o en `default` heredaría Internet. Conviene no cambiar el NAT compartido. |
+| Reutilizar recursos existentes | Para S1 no hace falta red. Para S2 se reutilizan la VPC `default` y la región; **no** se reutiliza el conector del backend, que tiene NAT y sirve a otro servicio. |
+| Metadatos | No se pueden bloquear en Cloud Run. Contención: el documento no los alcanza (probado), la cuenta no tiene roles y la sonda del job lo comprueba con el servidor real. |
+
+**Riesgo relacionado con el PDF: la identidad compartida del backend.**
+
+- **Qué pasa:** autorizar la cuenta de cómputo como invocadora autoriza a los 9 servicios.
+- **Impacto acotado:** el renderizador no tiene datos ni credenciales. Lo peor que podría hacer un servicio comprometido es generar documentos (costo o saturación); con `max-instances=2` queda limitado.
+- **Mitigación sin tocar el backend:** el ingreso `internal`.
+- **Lo que no se resuelve aquí:** `run.developer` e `iam.serviceAccountUser` de esa cuenta permiten modificar cualquier servicio del proyecto, también el propio backend. Es un riesgo **previo** e independiente del PDF.
+- **Recomendación:** migrar el backend a una cuenta dedicada, como intervención aparte. **No bloquea** el PDF si el ingreso `internal` se confirma. Si no se confirma, conviene hacer esa migración antes de conceder permisos de PDF.
+
+**Costos adicionales:**
+
+| Recurso | Costo |
+|---|---|
+| Renderizador | 0 USD dentro del nivel gratuito para 100–1000 PDF/mes; ~1,4 USD/mes para 10 000 (§11) |
+| Imagen | ~0,04 USD/mes |
+| S1 | Sin costo |
+| S2 | Subred, *Direct VPC egress* y reglas de firewall sin costo fijo; tráfico mínimo (JWKS) |
+| Conector | Ninguno nuevo |
+
+**Comandos previstos** (**[A]**, no ejecutados; los de despliegue están en §12):
+
+```bash
+# Cuenta sin roles y permiso de uso solo para quien despliega
+gcloud iam service-accounts create organigrama-pdf-renderer --display-name="Organigrama · renderizador PDF (sin roles)"
+gcloud iam service-accounts add-iam-policy-binding organigrama-pdf-renderer@it-fab-contenido-edu-5.iam.gserviceaccount.com \
+  --member="user:<quien despliega>" --role="roles/iam.serviceAccountUser"
+# Despliegue (§12 paso 3) con ingreso interno
+gcloud run deploy organigrama-pdf-renderer … --ingress=internal --no-allow-unauthenticated
+gcloud run services add-iam-policy-binding organigrama-pdf-renderer --region=us-central1 \
+  --member="serviceAccount:550902908078-compute@developer.gserviceaccount.com" --role="roles/run.invoker"
+# Verificación (antes de conectar el backend)
+node test/qa/pdf-export/verificar-renderizador-cloud-run.cjs --externo --url <URL>
+node test/qa/pdf-export/verificar-renderizador-cloud-run.cjs --comandos-job --imagen <ref> --cuenta organigrama-pdf-renderer@…
+# S2 (estado final, opcional)
+gcloud compute networks subnets create organigrama-pdf-renderer --network=default --region=us-central1 \
+  --range=<rango /26 libre> --enable-private-ip-google-access
+gcloud compute firewall-rules create organigrama-pdf-renderer-salida-denegada --network=default --direction=EGRESS \
+  --priority=1000 --action=DENY --rules=all --destination-ranges=0.0.0.0/0 --target-tags=pdf-renderer
+gcloud compute firewall-rules create organigrama-pdf-renderer-salida-google --network=default --direction=EGRESS \
+  --priority=900 --action=ALLOW --rules=tcp:443 --destination-ranges=199.36.153.8/30 --target-tags=pdf-renderer
+gcloud run services update organigrama-pdf-renderer --region=us-central1 --network=default \
+  --subnet=organigrama-pdf-renderer --network-tags=pdf-renderer --vpc-egress=all-traffic
+```
+
+**Nota sobre S2.** El rango 199.36.153.8/30 (`private.googleapis.com`) exige que `www.googleapis.com` resuelva a ese rango, con una zona DNS privada. Esa zona afecta a toda la VPC. Por eso S2 requiere un diseño de DNS propio y su autorización.
+
+**Reversión:**
+
+- **Renderizador:** `gcloud run services delete organigrama-pdf-renderer` (el PDF responde 503 y nada más cambia).
+- **Cuenta:** `gcloud iam service-accounts delete …`.
+- **Invocación:** `remove-iam-policy-binding`.
+- **S2:** `gcloud run services update … --clear-network`, y luego borrar las dos reglas de firewall y la subred.
+- **Jobs de la sonda:** `gcloud run jobs delete …`.
+
+Ninguno toca el backend ni sus recursos de red.
+
+### 14.6 Datos personales en logs
+
+- **Hallazgo de la fase 6.** `OrgChartService.getOrgChartTree` registraba `Root seleccionado: id=… — "<nombre>"`, y el nombre también en el aviso de directores duplicados.
+- **Evaluación:** es un **registro técnico innecesario**. El id basta para operar, y el nombre es un dato personal.
+  - Esa ruta solo la usa el endpoint heredado `GET /api/org-chart`.
+  - En producción está **deshabilitado** (`ORG_CHART_LEGACY_ENABLED=false`, leído en solo lectura), así que hoy no se emite.
+- **Corrección:** se registra solo el id. La prueba `probar-fallos-renderizador.cjs` ya no tiene la excepción y exige **0 líneas con nombres** (51/51).
+
+**Otros logs del backend con correos, fuera del PDF y sin cambios** (intervención aparte recomendada):
+
+- `[OrgChartVersioning]` (acceso a versiones);
+- `[OrgAccess]` (permisos del usuario);
+- `[ProfilePhotoSync]` (correo y URL de la foto de Google);
+- `[Profile] Email conflict`;
+- `[DEV LOGIN]`, solo en desarrollo.
+
+Lo recomendable es registrar el `personId` en lugar del correo.
