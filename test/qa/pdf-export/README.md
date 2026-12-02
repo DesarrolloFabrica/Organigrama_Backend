@@ -11,7 +11,36 @@ rechazan cualquier URL que no sea `localhost` o `127.0.0.1`.
 
 La arquitectura del exportador está en `docs/EXPORTADOR-PDF.md`.
 
-## Piezas
+## Fase 6: renderizador independiente
+
+El QA de la fase 5 (tabla siguiente) sigue intacto. El de la fase 6 convive con él:
+
+| Pieza | Puerto | Arranque |
+|---|---|---|
+| Renderizador QA (contenedor `organigrama-renderizador-qa`, endurecido) | 3040 (127.0.0.1) | `.\test\qa\pdf-export\iniciar-renderizador-qa.ps1 [-Construir]` |
+| Backend QA fase 6 (sin Chromium) | 3024 | `node ../../backend-pdf-servicio/dist/main.js` con cwd `_integracion/qa-pdf-servicio/backend-cwd` |
+| Frontend QA fase 6 | 5178 | `VITE_API_BASE_URL=http://localhost:3024 npx vite --port 5178 --strictPort` |
+
+Claves locales RSA en `_integracion/qa-pdf-servicio/claves`:
+- fuera de Git;
+- ACL de usuario y SYSTEM;
+- el renderizador solo monta `publica.pem`.
+
+`backend-cwd/src` es una **junction**: retírela antes de borrar la carpeta.
+
+Scripts de la fase 6:
+
+| Script | Qué prueba |
+|---|---|
+| `probar-http.cjs --base http://localhost:3024 --salida ../qa-pdf-servicio/salida` | Permisos, descarga, cola y regresión de HTML y Excel. |
+| `probar-fallos-renderizador.cjs` | Renderizador caído o no configurado, identidad, tiempo agotado, respuesta inválida, ocupado, cancelación y auditoría que falla. Comprueba que el resto de la aplicación sigue disponible. |
+| `probar-aislamiento-chromium.cjs` | Dentro de la imagen del renderizador: usuario, capacidades, solo lectura, credenciales, metadatos, loopback, Internet, `file://` y zombis. |
+| `renderizar-sintetico.cjs`, `probar-textos-extremos.cjs` | El documento por el servicio y el control negativo de desbordes. |
+| `medir-arquitecturas.cjs --montaje anterior\|nueva` | Latencia p50/p95/p99, memoria y CPU, frío y caliente. |
+
+Ayudas compartidas: `renderizador-qa.cjs`.
+
+## Piezas (fase 5)
 
 | Pieza | Puerto | Origen |
 |---|---|---|

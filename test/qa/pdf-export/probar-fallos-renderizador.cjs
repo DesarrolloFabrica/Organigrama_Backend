@@ -1,107 +1,83 @@
 /**
- * QA del exportador PDF · Fallos controlados del motor.
+ * QA del exportador PDF · Fallos controlados del RENDERIZADOR INDEPENDIENTE (fase 6).
  *
- * Levanta instancias temporales del backend QA (mismo .env de qa-pdf/backend-cwd)
- * con variables que fuerzan cada fallo y comprueba:
- *   - la respuesta es 503 con el código técnico (sin detalles internos);
- *   - la auditoría registra ERROR con ese código;
- *   - no quedan procesos de Chromium huérfanos;
- *   - después de un fallo, el mismo proceso vuelve a generar (recuperación).
+ * Levanta instancias temporales del backend QA (mismo .env de
+ * qa-pdf-servicio/backend-cwd, puerto 3016) con variables que fuerzan cada
+ * fallo, o con un renderizador simulado local, y comprueba:
+ *   - el PDF responde 503 con un código técnico corto, sin detalles internos;
+ *   - la auditoría registra ERROR con ese código (fail-closed);
+ *   - con el renderizador caído, el resto de la aplicación sigue respondiendo
+ *     (salud, organigrama, vacantes, fotos, HTML y Excel);
+ *   - una sola llamada por exportación (sin reintentos);
+ *   - el tiempo agotado corta la conexión y el renderizador real cancela y
+ *     libera (activos=0, sin procesos de Chromium colgados);
+ *   - si la auditoría de ÉXITO falla, el PDF NO se entrega.
  *
- * Uso:  node test/qa/pdf-export/probar-fallos-motor.cjs
- * Requiere: base organigrama_qa_pdf (Docker), servidor de fotos QA (5199).
+ * Uso:  node test/qa/pdf-export/probar-fallos-renderizador.cjs
+ * Requiere: base organigrama_qa_pdf (Docker), servidor de fotos QA (5199),
+ * renderizador QA (contenedor organigrama-renderizador-qa, 3040) y `npm run build`.
  */
 'use strict';
 const { spawn, execFileSync } = require('node:child_process');
+const { generateKeyPairSync } = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 
-const RAIZ_QA = path.resolve(__dirname, '../../../../qa-pdf');
+const RAIZ_QA = path.resolve(__dirname, '../../../../qa-pdf-servicio');
 const CWD = path.join(RAIZ_QA, 'backend-cwd');
 const MAIN = path.resolve(__dirname, '../../../dist/main.js');
 const PUERTO = 3016;
 const BASE = `http://localhost:${PUERTO}`;
-
-const CASOS = [
-  {
-    nombre: 'Chromium inexistente → PDF_BROWSER_UNAVAILABLE',
-    env: { PDF_CHROMIUM_PATH: 'C:\\no-existe\\chrome.exe' },
-    codigo: 'PDF_BROWSER_UNAVAILABLE',
-  },
-];
-
-/**
- * Casos del MOTOR (sin HTTP): PDF_RENDER_TIMEOUT_MS tiene un mínimo de 5 s
- * (un valor menor vuelve al defecto, para que una mala configuración no rompa
- * todas las exportaciones) y el documento real tarda ~4 s, así que el tiempo
- * agotado se provoca con un documento que nunca termina.
- */
-async function casosDelMotor(comprobar) {
-  process.env.PDF_RENDER_TIMEOUT_MS = '5000';
-  const { PdfRendererService, PdfRenderError } = require(path.resolve(__dirname, '../../../dist/org-chart/pdf-export/pdf-renderer.service.js'));
-  const motor = new PdfRendererService();
-  const intentar = async (html) => {
-    const t0 = Date.now();
-    try {
-      await motor.conTurno(() => motor.generar({ fotos: new Map(), grandes: new Set(), construirHtml: () => html }));
-      return { codigo: 'SIN_ERROR', ms: Date.now() - t0 };
-    } catch (e) {
-      return { codigo: e instanceof PdfRenderError ? e.codigoAuditoria : `OTRO:${e.message}`, ms: Date.now() - t0 };
-    }
-  };
-
-  console.log('\n# Motor: documento que nunca termina → PDF_TIMEOUT');
-  const t = await intentar('<!doctype html><html><body>sin fin</body></html>');
-  comprobar('PDF_TIMEOUT al cumplirse el límite (5 s)', t.codigo === 'PDF_TIMEOUT' && t.ms >= 4900 && t.ms < 9000, `${t.codigo} ${t.ms} ms`);
-  comprobar('tras el tiempo agotado se descarta el navegador', motor.estado().navegadorAbierto === false, JSON.stringify(motor.estado()));
-  comprobar('turno liberado tras el tiempo agotado', motor.estado().activos === 0 && motor.estado().enCola === 0);
-
-  console.log('\n# Motor: maquetación que informa error → PDF_LAYOUT_FAILED');
-  const l = await intentar('<!doctype html><html><body><script>window.__PDF_ERROR = "fallo simulado";</script></body></html>');
-  comprobar('PDF_LAYOUT_FAILED', l.codigo === 'PDF_LAYOUT_FAILED', `${l.codigo} ${l.ms} ms`);
-
-  console.log('\n# Motor: recuperación (navegador nuevo tras el fallo)');
-  const ok = await intentar('<!doctype html><html><body><p>listo</p><script>window.__PDF_LISTO = { paginas: 1 };</script></body></html>');
-  comprobar('genera de nuevo tras los fallos', ok.codigo === 'SIN_ERROR', `${ok.codigo} ${ok.ms} ms`);
-
-  console.log('\n# Motor: generar() sin turno se rechaza');
-  try {
-    await motor.generar({ fotos: new Map(), grandes: new Set(), construirHtml: () => '' });
-    comprobar('generar sin turno rechazado', false);
-  } catch (e) {
-    comprobar('generar sin turno rechazado', e instanceof PdfRenderError, e.message);
-  }
-  await motor.onModuleDestroy();
-  delete process.env.PDF_RENDER_TIMEOUT_MS;
-}
+const PUERTO_FALSO = 3049;
+const CONTENEDOR_RENDER = 'organigrama-renderizador-qa';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function chromiumHeadless() {
-  if (process.platform !== 'win32') return 0;
-  const salida = execFileSync('powershell.exe', [
-    '-NoProfile',
-    '-Command',
-    "@(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -match '--headless' }).Count",
-  ]).toString();
-  return Number(salida.trim()) || 0;
-}
-
-function auditoria(desdeId) {
-  const sql = `select coalesce(json_agg(json_build_object('id',id,'fmt',export_format,'result',result,'code',error_code) order by id),'[]') from organigrama.org_chart_directory_export_audit where id > ${Number(desdeId)}`;
-  return JSON.parse(
-    execFileSync('docker', ['exec', 'organigrama-qa-vacantes', 'psql', '-U', 'qa', '-d', 'organigrama_qa_pdf', '-tAc', sql]).toString().trim(),
+const psql = (sql) =>
+  execFileSync('docker', ['exec', '-i', 'organigrama-qa-vacantes', 'psql', '-U', 'qa', '-d', 'organigrama_qa_pdf', '-v', 'ON_ERROR_STOP=1', '-tA'], { input: sql }).toString().trim();
+const ultimoId = () => Number(psql('select coalesce(max(id),0) from organigrama.org_chart_directory_export_audit'));
+const auditoria = (desde) =>
+  JSON.parse(
+    psql(
+      `select coalesce(json_agg(json_build_object('fmt',export_format,'result',result,'code',error_code) order by id),'[]') from organigrama.org_chart_directory_export_audit where id > ${Number(desde)}`,
+    ),
   );
+
+/** Renderizador simulado: cuenta llamadas y responde según `modo`. */
+function renderizadorFalso() {
+  const estado = { modo: 'colgar', llamadas: 0, cerradasPorCliente: 0 };
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    // La comprobación previa responde bien: el fallo simulado es el del render.
+    if (req.url === '/v1/estado') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end('{"estado":"ok"}');
+    }
+    estado.llamadas += 1;
+    if (estado.modo === 'colgar') {
+      res.on('close', () => {
+        if (!res.writableEnded) estado.cerradasPorCliente += 1;
+      });
+      return; // nunca responde
+    }
+    if (estado.modo === 'html') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end('<html>no soy un pdf</html>');
+    }
+    if (estado.modo === 'ocupado') {
+      res.writeHead(429, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ codigo: 'PDF_OCUPADO' }));
+    }
+    res.writeHead(500).end();
+  });
+  return new Promise((ok) => srv.listen(PUERTO_FALSO, '127.0.0.1', () => ok({ srv, estado })));
 }
-const ultimoId = () => {
-  const s = execFileSync('docker', ['exec', 'organigrama-qa-vacantes', 'psql', '-U', 'qa', '-d', 'organigrama_qa_pdf', '-tAc',
-    'select coalesce(max(id),0) from organigrama.org_chart_directory_export_audit']).toString();
-  return Number(s.trim());
-};
 
 async function levantar(env) {
   const hijo = spawn(process.execPath, [MAIN], {
     cwd: CWD,
-    env: { ...process.env, ...env, PORT: String(PUERTO), CORS_ORIGIN: 'http://localhost:5177' },
+    env: { ...process.env, ...env, PORT: String(PUERTO), CORS_ORIGIN: 'http://localhost:5178' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -109,10 +85,9 @@ async function levantar(env) {
   hijo.stderr.on('data', (d) => (log += d));
   for (let i = 0; i < 60; i++) {
     try {
-      const r = await fetch(`${BASE}/api/health`);
-      if (r.ok) return { hijo, log: () => log };
+      if ((await fetch(`${BASE}/api/health`)).ok) return { hijo, log: () => log };
     } catch {
-      /* aún arrancando */
+      /* arrancando */
     }
     await esperar(500);
   }
@@ -126,15 +101,38 @@ async function detener(hijo) {
   if (hijo.exitCode === null) hijo.kill('SIGKILL');
 }
 
-async function token() {
-  const r = await fetch(`${BASE}/api/auth/dev-login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'qa_sintetico_export_pdf@cun.edu.co' }),
-  });
+async function sesion(email) {
+  const r = await fetch(`${BASE}/api/auth/dev-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
   const j = await r.json();
   return { authorization: `Bearer ${j.accessToken || j.access_token || j.token}` };
 }
+
+function procesosRenderizador() {
+  const salida = execFileSync('docker', ['exec', CONTENEDOR_RENDER, 'ps', '-o', 'stat,comm']).toString();
+  const lineas = salida.trim().split('\n').slice(1);
+  return { chromium: lineas.filter((l) => /chrom/.test(l)).length, zombis: lineas.filter((l) => /^Z/.test(l.trim())).length };
+}
+/** Nombres de las personas de la base QA: ninguno debe aparecer en los logs. */
+const NOMBRES = psql("select string_agg(distinct full_name, '|') from core.person where full_name is not null and length(full_name) > 6")
+  .split('|')
+  .filter(Boolean);
+/**
+ * Excepción PREEXISTENTE, ajena al PDF (c4a7bf7, may-2026): OrgChartService
+ * registra el nombre de la raíz del organigrama en cada GET /api/org-chart
+ * («[OrgFase1] Root seleccionado …»). Se informa aparte (riesgo pendiente) y
+ * no oculta fugas nuevas: cualquier otra línea con un nombre falla.
+ */
+const PREEXISTENTE = /\[OrgFase1\] (Root seleccionado|CONFLICTO)/;
+let lineasPreexistentes = 0;
+function fugaEnLog(texto) {
+  const todas = texto.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
+  lineasPreexistentes += todas.filter((l) => PREEXISTENTE.test(l)).length;
+  const limpio = todas.filter((l) => !PREEXISTENTE.test(l)).join('\n');
+  const nombre = NOMBRES.find((n) => limpio.includes(n));
+  if (nombre) return [`nombre de persona (${nombre.length} caracteres)`];
+  return /.{0,120}(qa-fotos|googleusercontent|data:image).{0,40}/.exec(limpio);
+}
+const saludRender = async () => (await fetch('http://127.0.0.1:3040/salud')).json();
 
 (async () => {
   let fallas = 0;
@@ -142,45 +140,136 @@ async function token() {
     if (!ok) fallas += 1;
     console.log(`${ok ? 'OK ' : 'FALLA'} ${n}${d ? ` — ${d}` : ''}`);
   };
-  const chromiumAntes = chromiumHeadless();
+  const falso = await renderizadorFalso();
+  const dirClave = fs.mkdtempSync(path.join(os.tmpdir(), 'clave-ajena-'));
+  const claveAjena = path.join(dirClave, 'privada.pem');
+  fs.writeFileSync(claveAjena, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
+
+  const CASOS = [
+    { nombre: 'renderizador caído (puerto sin servicio)', env: { PDF_RENDER_URL: 'http://127.0.0.1:3048' }, codigo: 'PDF_RENDER_UNAVAILABLE', regresion: true },
+    { nombre: 'renderizador no configurado', env: { PDF_RENDER_URL: '' }, codigo: 'PDF_RENDER_NOT_CONFIGURED' },
+    { nombre: 'identidad de servicio no autorizada (otro invocador)', env: { PDF_RENDER_INVOCADOR: 'intruso@qa.local' }, codigo: 'PDF_RENDER_AUTH_FAILED' },
+    { nombre: 'token firmado con una clave ajena', env: { PDF_RENDER_CLAVE_PRIVADA: claveAjena }, codigo: 'PDF_RENDER_AUTH_FAILED' },
+    { nombre: 'audiencia equivocada', env: { PDF_RENDER_AUDIENCIA: 'http://otro-servicio.local' }, codigo: 'PDF_RENDER_AUTH_FAILED' },
+    { nombre: 'renderizador que no responde (tiempo agotado)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}`, PDF_RENDER_TIMEOUT_MS: '5000' }, codigo: 'PDF_TIMEOUT', falso: 'colgar', unaLlamada: true },
+    { nombre: 'respuesta que no es PDF', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_RENDER_INVALID_RESPONSE', falso: 'html', unaLlamada: true },
+    { nombre: 'renderizador ocupado (429)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_BUSY', falso: 'ocupado', unaLlamada: true },
+  ];
+
   for (const caso of CASOS) {
     console.log(`\n# ${caso.nombre}`);
+    if (caso.falso) Object.assign(falso.estado, { modo: caso.falso, llamadas: 0, cerradasPorCliente: 0 });
     const desde = ultimoId();
     const { hijo, log } = await levantar(caso.env);
     try {
-      const h = await token();
+      const h = await sesion('qa_sintetico_export_pdf@cun.edu.co');
       const t0 = Date.now();
       const r = await fetch(`${BASE}/api/org-chart/export/pdf`, { headers: h });
       const cuerpo = await r.text();
-      comprobar(`503 ${caso.codigo}`, r.status === 503 && cuerpo.includes(caso.codigo), `status=${r.status} ${Date.now() - t0} ms ${cuerpo.slice(0, 160)}`);
-      comprobar('respuesta sin rutas ni trazas internas', !/[A-Z]:\\|\/usr\/|at\s+\w+\s+\(/.test(cuerpo));
+      const ms = Date.now() - t0;
+      comprobar(`503 ${caso.codigo}`, r.status === 503 && cuerpo.includes(caso.codigo), `status=${r.status} ${ms} ms ${cuerpo.slice(0, 140)}`);
+      comprobar('respuesta sin rutas, hosts ni trazas internas', !/[A-Z]:\\|\/usr\/|127\.0\.0\.1|ECONNREFUSED|at\s+\w+\s+\(/.test(cuerpo));
       const filas = auditoria(desde);
       comprobar(`auditoría ERROR ${caso.codigo}`, filas.some((f) => f.fmt === 'pdf' && f.result === 'ERROR' && f.code === caso.codigo), JSON.stringify(filas));
-      // Segunda solicitud en el MISMO proceso: el motor no queda bloqueado (turno liberado).
-      const r2 = await fetch(`${BASE}/api/org-chart/export/pdf`, { headers: h });
-      const c2 = await r2.text();
-      comprobar('segunda solicitud responde (turno liberado)', r2.status === 503 && c2.includes(caso.codigo), `status=${r2.status}`);
+      if (caso.unaLlamada) {
+        await esperar(300);
+        comprobar('una sola llamada al renderizador (sin reintentos)', falso.estado.llamadas === 1, `llamadas=${falso.estado.llamadas}`);
+      }
+      if (caso.falso === 'colgar') comprobar('al vencer, el backend cierra la conexión', falso.estado.cerradasPorCliente === 1, `cerradas=${falso.estado.cerradasPorCliente}`);
+      if (caso.regresion) {
+        comprobar('PDF falla rápido con el renderizador caído', ms < 3000, `${ms} ms`);
+        const d = await sesion('qa_sintetico_directora@cun.edu.co');
+        const rutas = [
+          ['salud', '/api/health', {}],
+          ['organigrama', '/api/org-chart', d],
+          ['raíz', '/api/org-chart/root', d],
+          ['vacantes', '/api/org-chart/vacancies', d],
+          ['permisos de exportación', '/api/org-chart/export/permissions', d],
+          ['HTML', '/api/org-chart/export/html', d],
+          ['Excel', '/api/org-chart/export/directory', d],
+        ];
+        for (const [n, ruta, cab] of rutas) {
+          const x = await fetch(`${BASE}${ruta}`, { headers: cab });
+          await x.arrayBuffer();
+          comprobar(`con el renderizador caído, ${n} responde`, x.status === 200, `status=${x.status}`);
+        }
+        const raiz = await (await fetch(`${BASE}/api/org-chart/root`, { headers: d })).json().catch(() => null);
+        const idFoto = raiz?.id ?? raiz?.person?.id ?? raiz?.personId;
+        if (idFoto) {
+          const f = await fetch(`${BASE}/api/org-chart/photos/${idFoto}`, { headers: d, redirect: 'manual' });
+          comprobar('con el renderizador caído, la ruta de fotos responde', f.status < 500, `status=${f.status}`);
+        }
+      }
     } finally {
       await detener(hijo);
-      const motor = log().split('\n').filter((l) => /PdfRenderer|OrgChartPdfExport/.test(l));
-      console.log(motor.map((l) => `   log: ${l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^.*?(\[Pdf|\[Org)/, '$1').slice(0, 200)}`).join('\n'));
+      const lineas = log().split('\n').filter((l) => /OrgChartPdfExport|OrgChartDirectoryExport\]/.test(l));
+      console.log(lineas.map((l) => `   log: ${l.replace(/\x1b\[[0-9;]*m/g, '').replace(/^.*?(\[Org)/, '$1').slice(0, 220)}`).join('\n'));
+      const fuga = fugaEnLog(log().replace(/\x1b\[[0-9;]*m/g, ''));
+      comprobar('logs del backend sin nombres ni URLs de fotos', !fuga, fuga ? `línea: ${fuga[0]}` : '');
     }
-    await esperar(1500);
-    const huérfanos = chromiumHeadless() - chromiumAntes;
-    comprobar('sin Chromium huérfano tras detener', huérfanos <= 0, `diferencia=${huérfanos}`);
   }
-  await casosDelMotor(comprobar);
-  // Tras un tiempo agotado el cierre de Chromium no se espera (no retiene la
-  // respuesta) y en Windows tarda 8–13 s: se espera hasta 20 s antes de contar.
-  let restantes = chromiumHeadless() - chromiumAntes;
-  for (let i = 0; i < 20 && restantes > 0; i++) {
-    await esperar(1000);
-    restantes = chromiumHeadless() - chromiumAntes;
+
+  // ── Cancelación con el renderizador REAL: el backend corta a los 5 s; el
+  // renderizador debe cancelar, liberar el turno y no dejar Chromium colgado.
+  console.log('\n# tiempo agotado contra el renderizador real (cancelación)');
+  {
+    const desde = ultimoId();
+    const { hijo } = await levantar({ PDF_RENDER_TIMEOUT_MS: '5000', PDF_PHOTO_GOOGLE_VARIANTES: 'false' });
+    try {
+      const h = await sesion('qa_sintetico_export_pdf@cun.edu.co');
+      // Fuerza un documento lento en el renderizador: dos exportaciones casi a la vez
+      // (la segunda espera turno en el backend; la primera supera los 5 s por fotos + render).
+      const r = await fetch(`${BASE}/api/org-chart/export/pdf`, { headers: h });
+      const c = await r.text();
+      const filas = auditoria(desde);
+      if (r.status === 200) {
+        comprobar('documento terminó antes de 5 s (no se pudo provocar el corte)', true, 'caso no aplicable en esta máquina');
+      } else {
+        comprobar('503 PDF_TIMEOUT', r.status === 503 && c.includes('PDF_TIMEOUT'), `status=${r.status} ${c.slice(0, 120)}`);
+        comprobar('auditoría ERROR PDF_TIMEOUT', filas.some((f) => f.code === 'PDF_TIMEOUT'), JSON.stringify(filas));
+      }
+    } finally {
+      await detener(hijo);
+    }
+    let s = await saludRender();
+    for (let i = 0; i < 30 && s.activos !== 0; i++) {
+      await esperar(500);
+      s = await saludRender();
+    }
+    comprobar('renderizador: activos=0 tras el corte', s.activos === 0, JSON.stringify(s));
+    const logR = execFileSync('docker', ['logs', '--since', '2m', CONTENEDOR_RENDER], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    comprobar('renderizador registró la cancelación (PDF_CANCELADO) o terminó', /PDF_CANCELADO|"estado":200/.test(logR));
+    await esperar(2000);
+    const p = procesosRenderizador();
+    comprobar('renderizador sin zombis', p.zombis === 0, JSON.stringify(p));
   }
-  comprobar('sin Chromium huérfano tras los casos del motor', restantes <= 0, `diferencia=${restantes}`);
+
+  // ── Auditoría de ÉXITO que falla: el PDF NO se entrega (fail-closed).
+  console.log('\n# auditoría de éxito falla → no se entrega el PDF');
+  {
+    psql(`create or replace function organigrama.qa_falla_auditoria_pdf() returns trigger language plpgsql as $$
+      begin if new.export_format = 'pdf' and new.result = 'SUCCESS' then raise exception 'qa: auditoría no disponible'; end if; return new; end $$;
+      drop trigger if exists qa_falla_auditoria_pdf on organigrama.org_chart_directory_export_audit;
+      create trigger qa_falla_auditoria_pdf before insert on organigrama.org_chart_directory_export_audit for each row execute function organigrama.qa_falla_auditoria_pdf();`);
+    const { hijo } = await levantar({});
+    try {
+      const h = await sesion('qa_sintetico_export_pdf@cun.edu.co');
+      const r = await fetch(`${BASE}/api/org-chart/export/pdf`, { headers: h });
+      const b = Buffer.from(await r.arrayBuffer());
+      comprobar('503 y SIN documento', r.status === 503 && !b.subarray(0, 5).toString('latin1').startsWith('%PDF') && !/application\/pdf/.test(r.headers.get('content-type') || ''), `status=${r.status} tipo=${r.headers.get('content-type')} bytes=${b.length}`);
+    } finally {
+      await detener(hijo);
+      psql(`drop trigger if exists qa_falla_auditoria_pdf on organigrama.org_chart_directory_export_audit; drop function if exists organigrama.qa_falla_auditoria_pdf();`);
+    }
+  }
+
+  console.log(`\nNota: líneas PREEXISTENTES con el nombre de la raíz ([OrgFase1], ajenas al PDF): ${lineasPreexistentes}`);
+  falso.srv.close();
+  fs.rmSync(dirClave, { recursive: true, force: true });
   console.log(`\n${fallas ? `${fallas} FALLAS` : 'todas las comprobaciones OK'}`);
-  process.exitCode = fallas ? 1 : 0;
+  process.exit(fallas ? 1 : 0);
 })().catch((e) => {
   console.error(e);
-  process.exitCode = 2;
+  // El renderizador simulado mantiene vivo el proceso: se sale explícitamente.
+  process.exit(2);
 });

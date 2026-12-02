@@ -20,12 +20,22 @@
  *  - Registra cada ejecución (operador enmascarado, autorización, origen de
  *    la copia, SHA256 del PDF, fila de auditoría) en registro/previsualizaciones.jsonl.
  *
+ * Fase 6 (renderizador independiente): el documento lo genera el SERVICIO
+ * renderizador local (contenedor organigrama-renderizador-qa, 127.0.0.1:3040,
+ * endurecido, sin persistencia) a través del MISMO cliente del backend
+ * (pdf-render.client). El HTML de la vista de lectura sale del motor del
+ * renderizador en proceso con el mismo modelo y las mismas fotos.
+ *
  * Uso:
  *   node scripts/pdf-export/copia-local-real/previsualizar-pdf.cjs \
- *     --operador correo@cun.edu.co --autorizacion "FASE4 aprobada por <persona> el <fecha>" \
+ *     --operador correo@cun.edu.co --autorizacion "FASE6 aprobada por <persona> el <fecha>" \
  *     [--carpeta C:/dev/Organigrama/_integracion/datos-reales-pdf] \
- *     [--fotos-manuales C:/dev/Organigrama/_integracion/backend/public/profile-photos]
- *     [--fotos-google-variantes]  prueba de fotos de Google en mayor resolución
+ *     [--fotos-manuales <carpeta>] [--inventario <manifest.json>]
+ *                             por defecto, las fotos manuales LOCALES de fase 6
+ *                             (las 6 del inventario + la del Director, preparada con
+ *                             preparar-fotos-manuales-locales.cjs) y su inventario local.
+ *     [--sin-fotos-google-variantes]  desactiva las fotos de Google en mayor resolución
+ *                             (decisión de fase 6: activas en local y QA)
  *     [--comparar-formatos]   también Excel y HTML (mismo flujo y auditoría, en la
  *                             copia) para comparar conteos; sus archivos NO se guardan.
  */
@@ -42,10 +52,12 @@ const arg = (n, d) => {
 const OPERADOR = String(arg('operador', '')).trim().toLowerCase();
 const AUTORIZACION = String(arg('autorizacion', '')).trim();
 const CARPETA = path.resolve(arg('carpeta', 'C:/dev/Organigrama/_integracion/datos-reales-pdf'));
-const FOTOS_MANUALES = path.resolve(arg('fotos-manuales', 'C:/dev/Organigrama/_integracion/backend/public/profile-photos'));
+const FOTOS_FASE6 = 'C:/dev/Organigrama/_integracion/datos-reales-pdf/fotos-manuales-fase6';
+const FOTOS_MANUALES = path.resolve(arg('fotos-manuales', `${FOTOS_FASE6}/profile-photos`));
+const INVENTARIO = arg('inventario', arg('fotos-manuales', null) ? null : `${FOTOS_FASE6}/profile-photos.manifest.local.json`);
 const COMPARAR = process.argv.includes('--comparar-formatos');
-/** Experimental: fotos de Google en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES). */
-const VARIANTES = process.argv.includes('--fotos-google-variantes');
+/** Fotos de Google en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES): activas por defecto en fase 6. */
+const VARIANTES = !process.argv.includes('--sin-fotos-google-variantes');
 const CONTENEDOR = 'organigrama-copia-real';
 const PUERTO_COPIA = '5450';
 const MARCA = 'copia-local-real';
@@ -54,39 +66,8 @@ const DIST = path.join(RAIZ, 'dist');
 
 const enmascarar = (c) => c.replace(/^(.{2}).*(@.*)$/, '$1***$2');
 
-/**
- * Vista de lectura en el navegador: el MISMO documento (mismas páginas A4) con
- * la experiencia aprobada en el prototipo (ajuste 2): páginas al 96 % del
- * ancho de la ventana, scroll vertical, márgenes laterales pequeños, sin
- * cabecera ni barras, índice funcional. Solo pantalla: al imprimir vuelve a
- * escala 1 (las páginas siguen midiendo 297 × 210 mm).
- */
-function vistaLectura(html) {
-  const estilos = `<style media="screen">
-  html, body { overflow-x: hidden; }
-  body { background: #0b1220; }
-  #documento { padding: 3mm 0 4mm; }
-  #documento > .pagina { margin: 0 auto 5mm; box-shadow: 0 24px 60px -24px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.05); }
-</style>`;
-  const script = `<script>
-  (function () {
-    var ANCHO_LECTURA = 0.96;
-    var anchoPagina = 297 * 96 / 25.4;
-    function escalar() {
-      var doc = document.getElementById('documento');
-      if (doc) doc.style.zoom = String(Math.max(0.2, document.documentElement.clientWidth * ANCHO_LECTURA / anchoPagina));
-    }
-    function cuandoListo() { if (window.__PDF_LISTO) escalar(); else setTimeout(cuandoListo, 100); }
-    cuandoListo();
-    window.addEventListener('resize', escalar);
-    window.addEventListener('beforeprint', function () { document.getElementById('documento').style.zoom = '1'; });
-    window.addEventListener('afterprint', escalar);
-  })();
-</script>`;
-  return html
-    .replace('</head>', `${estilos}\n</head>`)
-    .replace(/<\/body>\s*<\/html>\s*$/, `${script}\n</body>\n</html>\n`);
-}
+/** Ayudas de QA de fase 6: renderizador local, motor en proceso y vista de lectura. */
+const qa = require(path.join(RAIZ, 'test/qa/pdf-export/renderizador-qa.cjs'));
 const psqlCopia = (sql) =>
   execFileSync('docker', ['exec', '-i', CONTENEDOR, 'psql', '-U', 'copia', '-d', 'core', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1'], { input: sql, encoding: 'utf8' }).trim();
 
@@ -101,10 +82,16 @@ function verificarPrecondiciones() {
   for (const f of ['salida', 'registro', 'ejecucion']) fs.mkdirSync(path.join(CARPETA, f), { recursive: true });
   if (fs.existsSync(path.join(CARPETA, 'ejecucion', '.env'))) throw new Error('La carpeta de ejecución no debe tener .env.');
   // Fotos manuales: verificadas por SHA256 contra el inventario; se enlazan (no se copian).
-  execFileSync(process.execPath, [path.join(RAIZ, 'release-assets/verify-profile-photos.cjs'), '--mode', 'required', '--dir', FOTOS_MANUALES], { stdio: 'pipe' });
+  execFileSync(
+    process.execPath,
+    [path.join(RAIZ, 'release-assets/verify-profile-photos.cjs'), '--mode', 'required', '--dir', FOTOS_MANUALES, ...(INVENTARIO ? ['--manifest', INVENTARIO] : [])],
+    { stdio: 'pipe' },
+  );
   const enlace = path.join(CARPETA, 'ejecucion', 'public', 'profile-photos');
   fs.mkdirSync(path.dirname(enlace), { recursive: true });
-  if (!fs.existsSync(enlace)) execFileSync('cmd', ['/c', 'mklink', '/J', enlace, FOTOS_MANUALES], { stdio: 'pipe' });
+  // La junction apunta SIEMPRE a la carpeta pedida en esta ejecución.
+  if (fs.existsSync(enlace)) fs.rmdirSync(enlace); // retira solo la junction (no su contenido)
+  execFileSync('cmd', ['/c', 'mklink', '/J', enlace, FOTOS_MANUALES], { stdio: 'pipe' });
   // Catálogos JSON de MC1 que el AppModule busca en cwd/src (igual que el QA: junction, no copia).
   // OJO: retirar estas junctions antes de borrar la carpeta (ver README de esta herramienta).
   const enlaceSrc = path.join(CARPETA, 'ejecucion', 'src');
@@ -127,10 +114,14 @@ function verificarPrecondiciones() {
     // Igual que producción salvo que las URL relativas NO van al backend productivo:
     // un host local sin servicio → esas personas usan el índice de fotos manuales.
     API_PUBLIC_BASE_URL: 'http://127.0.0.1:9', PUBLIC_ASSET_BASE_URL: '',
-    PDF_RENDER_TIMEOUT_MS: '180000', PDF_PHOTO_TOTAL_BUDGET_MS: '90000',
+    PDF_PHOTO_TOTAL_BUDGET_MS: '90000',
     PDF_PHOTO_GOOGLE_VARIANTES: VARIANTES ? 'true' : 'false',
   });
   for (const k of Object.keys(process.env)) if (/^(GOOGLE_SERVICE_ACCOUNT|GOOGLE_DRIVE|ORBIT_)/.test(k)) delete process.env[k];
+  // Renderizador independiente LOCAL (loopback; identidad con clave local fuera de Git).
+  qa.usarRenderizadorQa();
+  const estadoRender = await fetch(`${process.env.PDF_RENDER_URL}/salud`).then((r) => r.json()).catch(() => null);
+  if (!estadoRender) throw new Error(`El renderizador local no responde en ${process.env.PDF_RENDER_URL} (test/qa/pdf-export/iniciar-renderizador-qa.ps1).`);
   process.chdir(path.join(CARPETA, 'ejecucion'));
 
   const { NestFactory } = require(path.join(RAIZ, 'node_modules/@nestjs/core'));
@@ -138,7 +129,7 @@ function verificarPrecondiciones() {
   const { AppModule } = require(path.join(DIST, 'app.module.js'));
   const { OrgChartDirectoryExportService } = require(path.join(DIST, 'org-chart/org-chart-directory-export.service.js'));
   const { OrgChartPdfExportService } = require(path.join(DIST, 'org-chart/pdf-export/org-chart-pdf-export.service.js'));
-  const { PdfRendererService } = require(path.join(DIST, 'org-chart/pdf-export/pdf-renderer.service.js'));
+  const { PdfRenderClient } = require(path.join(DIST, 'org-chart/pdf-export/pdf-render.client.js'));
   const { runGrantDirectoryExport } = require(path.join(DIST, 'database/scripts/utils/grant-directory-export.core.js'));
 
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn', 'log'] });
@@ -156,15 +147,16 @@ function verificarPrecondiciones() {
   const lineas = [];
   const salidaGrant = { info: (l) => lineas.push(l), error: (l) => lineas.push(l) };
 
-  // Instrumentación de solo lectura: guarda el HTML y las estadísticas de ESTA generación.
-  let html = '';
+  // Instrumentación de solo lectura: captura el modelo y las fotos que el backend
+  // ENVÍA al renderizador (para la vista de lectura) y el detalle de avisos.
+  let enviado = null;
   let stats = null;
   let avisos = [];
-  const renderer = app.get(PdfRendererService, { strict: false });
-  const generarOriginal = renderer.generar.bind(renderer);
-  renderer.generar = async (entrada) => {
-    const r = await generarOriginal({ ...entrada, construirHtml: (f) => (html = entrada.construirHtml(f)) });
-    avisos = r.avisosMaquetacion ?? [];
+  const generarOriginal = PdfRenderClient.prototype.generar;
+  PdfRenderClient.prototype.generar = async function (config, entrada) {
+    enviado = entrada;
+    const r = await generarOriginal.call(this, config, entrada);
+    avisos = r.avisosDetalle ?? [];
     return r;
   };
   const pdfService = app.get(OrgChartPdfExportService, { strict: false });
@@ -203,13 +195,18 @@ function verificarPrecondiciones() {
   );
   await app.close();
 
+  // Vista de lectura: mismo modelo y mismas fotos que recibió el renderizador.
+  const motor = qa.motorLocal();
+  const html = await motor.documentoHtml(enviado.modelo, qa.fotosParaMotor(enviado.fotos, enviado.grandes));
+  await motor.cerrarNavegador('fin');
+
   const sello = new Date().toISOString().replace(/[:.]/g, '-');
   const pdfRuta = path.join(CARPETA, 'salida', `organigrama-real-${sello}${VARIANTES ? '-fotos-alta' : ''}.pdf`);
   const htmlRuta = pdfRuta.replace(/\.pdf$/, '.html');
   fs.writeFileSync(pdfRuta, archivo.buffer, { mode: 0o600 });
   fs.writeFileSync(htmlRuta, html, { mode: 0o600 });
   const visorRuta = pdfRuta.replace(/.pdf$/, '.vista.html');
-  fs.writeFileSync(visorRuta, vistaLectura(html), { mode: 0o600 });
+  fs.writeFileSync(visorRuta, qa.vistaLectura(html), { mode: 0o600 });
   // Avisos de maquetación (pueden contener nombres): solo en la carpeta protegida.
   fs.writeFileSync(pdfRuta.replace(/.pdf$/, '.avisos.json'), JSON.stringify(avisos, null, 1), { mode: 0o600 });
   const entrada = {
@@ -217,6 +214,9 @@ function verificarPrecondiciones() {
     operador: enmascarar(OPERADOR),
     autorizacion: AUTORIZACION,
     fotos_google_variantes: VARIANTES,
+    arquitectura: 'renderizador-independiente (fase 6)',
+    fotos_manuales: { carpeta: FOTOS_MANUALES, inventario: INVENTARIO || 'release-assets/profile-photos.manifest.json' },
+    foto_director_1144: enviado && enviado.fotos && enviado.fotos.has('1144') ? 'enviada al renderizador' : 'ausente',
     copia_capturada_en: origen.capturada_en,
     resultado,
     auditoria_local: auditoria,

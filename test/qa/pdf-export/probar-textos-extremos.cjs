@@ -9,7 +9,13 @@
  *  2. Control negativo: si se reintroduce un recorte por CSS, el detector
  *     de desbordes lo reporta (el 0 del punto 1 es significativo).
  *
- * Requiere `npm run build`. Uso: node test/qa/pdf-export/probar-textos-extremos.cjs [carpetaCapturas]
+ * Arquitectura de fase 6: el documento extremo se genera con el RENDERIZADOR
+ * QA independiente (mismo cliente del backend; detalle de avisos por el modo
+ * de diagnóstico de QA). El control negativo necesita inyectar CSS, algo que
+ * el contrato NO permite a propósito: se hace con el motor del renderizador
+ * en proceso (renderizador-qa.cjs → motorLocal), misma plantilla.
+ *
+ * Requiere `npm run build` (backend y servicios/renderizador-pdf) y el renderizador QA en marcha. Uso: node test/qa/pdf-export/probar-textos-extremos.cjs [carpetaCapturas]
  */
 'use strict';
 const path = require('node:path');
@@ -18,9 +24,7 @@ const fs = require('node:fs');
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
 const dist = (m) => require(path.join(RAIZ, 'dist', 'org-chart', 'pdf-export', m));
 const { construirEstructuraPdf } = dist('pdf-structure.builder.js');
-const { PdfAssetsService } = dist('pdf-assets.service.js');
-const { construirHtmlPdf } = dist('pdf-html.builder.js');
-const { PdfRendererService } = dist('pdf-renderer.service.js');
+const qa = require('./renderizador-qa.cjs');
 const { organigramaSintetico } = require('./organigrama-sintetico.cjs');
 const CAPTURAS = process.argv[2] ? path.resolve(process.argv[2]) : null;
 
@@ -63,23 +67,34 @@ function modeloExtremo() {
   });
 }
 
-async function generar(estilosExtra) {
+/** Documento extremo por el SERVICIO (flujo real) + su HTML (motor local, misma plantilla). */
+async function generarPorServicio() {
   const modelo = modeloExtremo();
-  const plantilla = new PdfAssetsService().plantilla();
-  const motor = new PdfRendererService();
-  let html = '';
+  qa.usarRenderizadorQa();
+  const { cliente, config } = qa.clienteRender();
+  const r = await cliente.generar(config, { modelo, fotos: new Map(), grandes: new Set() });
+  const motor = qa.motorLocal();
   try {
-    const r = await motor.conTurno(() =>
-      motor.generar({
-        fotos: new Map(),
-        grandes: new Set(),
-        construirHtml: (f) =>
-          (html = construirHtmlPdf({ estilos: plantilla.estilos + (estilosExtra || ''), script: plantilla.script, modelo, recursos: plantilla.recursos, fotos: f })),
-      }),
-    );
-    return { paginas: r.paginas, avisos: r.avisosMaquetacion, html };
+    const html = await motor.documentoHtml(modelo, new Map());
+    return { paginas: r.paginas, avisos: r.avisosDetalle ?? new Array(r.avisosMaquetacion).fill({}), html };
   } finally {
-    await motor.onModuleDestroy();
+    await motor.cerrarNavegador('fin');
+  }
+}
+
+/** Control negativo: motor en proceso con CSS adicional inyectado en la plantilla. */
+async function generarConCss(estilosExtra) {
+  const modelo = modeloExtremo();
+  const p = qa.plantillaRender();
+  const original = p.estilos;
+  p.estilos = original + estilosExtra;
+  const motor = qa.motorLocal();
+  try {
+    const r = await motor.generar({ modelo, fotos: new Map(), senal: new AbortController().signal });
+    return { paginas: r.paginas, avisos: r.avisos };
+  } finally {
+    p.estilos = original;
+    await motor.cerrarNavegador('fin');
   }
 }
 
@@ -89,10 +104,10 @@ async function generar(estilosExtra) {
     if (!c) fallas += 1;
     console.log(`${c ? 'OK ' : 'FALLA'} ${n}${d ? ` — ${d}` : ''}`);
   };
-  const extremo = await generar();
+  const extremo = await generarPorServicio();
   ok('textos extremos: sin avisos de desborde', extremo.avisos.length === 0, `${extremo.paginas} páginas, ${extremo.avisos.length} avisos ${JSON.stringify(extremo.avisos.slice(0, 3))}`);
   ok('textos completos en el HTML (sin «…» añadidos)', !/…<\/(span|b)>/.test(extremo.html));
-  const control = await generar('.t-cargo{max-height:2.5mm;overflow:hidden}.equipos-leyenda span{white-space:nowrap}');
+  const control = await generarConCss('.t-cargo{max-height:2.5mm;overflow:hidden}.equipos-leyenda span{white-space:nowrap}');
   ok('control negativo: un recorte reintroducido se detecta', control.avisos.length > 0, `${control.avisos.length} avisos`);
   if (CAPTURAS) {
     fs.mkdirSync(CAPTURAS, { recursive: true });

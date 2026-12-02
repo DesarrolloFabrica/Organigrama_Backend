@@ -16,7 +16,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { chromium } = require('playwright-core');
+const { chromium } = require(
+  // playwright-core vive en el renderizador independiente (fase 6); el backend ya no lo declara.
+  require.resolve('playwright-core', { paths: [require('node:path').resolve(__dirname, '../../../servicios/renderizador-pdf')] }),
+);
 
 const arg = (n, d) => {
   const i = process.argv.indexOf(`--${n}`);

@@ -11,7 +11,10 @@
 'use strict';
 const path = require('node:path');
 const fs = require('node:fs');
-const { chromium } = require('playwright-core');
+const { chromium } = require(
+  // playwright-core vive en el renderizador independiente (fase 6); el backend ya no lo declara.
+  require.resolve('playwright-core', { paths: [require('node:path').resolve(__dirname, '../../../servicios/renderizador-pdf')] }),
+);
 
 const [html, salida, prototipo] = process.argv.slice(2);
 

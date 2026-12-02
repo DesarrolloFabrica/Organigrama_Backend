@@ -1,5 +1,11 @@
 # Exportador PDF del organigrama
 
+> **Fase 6 (2-dic-2026): el motor salió del backend.**
+> - El PDF lo genera el **renderizador independiente** (`servicios/renderizador-pdf`).
+> - El backend ya no contiene Chromium.
+> - Arquitectura, contrato, identidad de servicio, Cloud Run, costos y despliegue: [`PDF-RENDERIZADOR-INDEPENDIENTE.md`](PDF-RENDERIZADOR-INDEPENDIENTE.md).
+> - En este documento, las secciones §1 (diagrama), §3 (motor) y §10 (imagen) describen la fase 5. Datos, fotografías, seguridad del contenido, permiso, auditoría, frontend y diseño siguen vigentes.
+
 > **Estado (1-dic-2026): implementado y probado solo en QA aislado.**
 > - No está desplegado.
 > - La migración 041 no se ha ejecutado en producción.
