@@ -1,0 +1,87 @@
+/**
+ * Recursos de la plantilla del PDF (estilos, scripts, iconos, logo y fuentes).
+ *
+ * Viven en `plantilla/` del renderizador (nunca viajan en las solicitudes).
+ * Se leen UNA vez por proceso y quedan en memoria: no hay E/S por documento.
+ *
+ * - Fuentes: plantilla/fuentes/fuentes.json + WOFF2 (Sora, Inter, JetBrains
+ *   Mono; SIL OFL 1.1) → @font-face con data URIs. El PDF no depende de
+ *   Internet ni de las fuentes del sistema.
+ * - Iconos: plantilla/iconos/iconos.json + WebP (scripts/pdf-export/
+ *   generar-recursos-pdf.cjs del backend) → data URIs por clave. Las claves
+ *   son además la LISTA BLANCA de iconos que acepta el contrato.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export type PdfRecursos = {
+  iconos: Record<string, string>;
+  iconosChicos: Record<string, string>;
+  siluetas: Record<string, string>;
+  logo: string;
+  logoClaro: string;
+};
+
+export type PdfPlantilla = {
+  estilos: string;
+  script: string;
+  recursos: PdfRecursos;
+  /** Claves de icono válidas (lista blanca del contrato). */
+  clavesIconos: ReadonlySet<string>;
+};
+
+type FuenteManifiesto = {
+  fuentes: Array<{ familia: string; pesos: string; archivo: string; rangoUnicode: string }>;
+};
+type IconosManifiesto = {
+  iconos: Record<string, { archivo: string; silueta: string; chico: string }>;
+  logo: { archivo: string; claro: string };
+};
+
+/** Orden de los scripts de la plantilla (todos cuelgan de window.Proto). */
+const SCRIPTS = ['utilidades.js', 'paginas.js', 'arranque.js'];
+const ESTILOS = ['base.css', 'composiciones.css'];
+const MIME: Record<string, string> = { webp: 'image/webp', png: 'image/png', woff2: 'font/woff2' };
+
+/** Carpeta de la plantilla: junto al servicio (dist/src → ../../plantilla) o en el cwd. */
+export function carpetaPlantilla(): string {
+  const candidatos = [resolve(__dirname, '..', '..', 'plantilla'), resolve(process.cwd(), 'plantilla')];
+  const encontrada = candidatos.find((c) => existsSync(join(c, 'js', 'arranque.js')));
+  if (!encontrada) throw new Error(`No se encontró la plantilla del PDF (probé: ${candidatos.join(' | ')})`);
+  return encontrada;
+}
+
+function dataUri(ruta: string): string {
+  const ext = ruta.split('.').pop()!.toLowerCase();
+  return `data:${MIME[ext] ?? 'application/octet-stream'};base64,${readFileSync(ruta).toString('base64')}`;
+}
+
+let cache: PdfPlantilla | null = null;
+
+/** Plantilla completa (lectura perezosa, en memoria). */
+export function plantilla(): PdfPlantilla {
+  if (cache) return cache;
+  const base = carpetaPlantilla();
+  const fuentes = JSON.parse(readFileSync(join(base, 'fuentes', 'fuentes.json'), 'utf8')) as FuenteManifiesto;
+  const fontFaces = fuentes.fuentes
+    .map(
+      (f) =>
+        `@font-face{font-family:'${f.familia}';font-style:normal;font-weight:${f.pesos};font-display:block;` +
+        `src:url(${dataUri(join(base, 'fuentes', f.archivo))}) format('woff2');unicode-range:${f.rangoUnicode};}`,
+    )
+    .join('\n');
+  const estilos = [fontFaces, ...ESTILOS.map((e) => readFileSync(join(base, 'estilos', e), 'utf8'))].join('\n');
+  const script = SCRIPTS.map((s) => readFileSync(join(base, 'js', s), 'utf8')).join('\n;\n');
+
+  const iconos = JSON.parse(readFileSync(join(base, 'iconos', 'iconos.json'), 'utf8')) as IconosManifiesto;
+  const recursos: PdfRecursos = { iconos: {}, iconosChicos: {}, siluetas: {}, logo: '', logoClaro: '' };
+  for (const [clave, icono] of Object.entries(iconos.iconos)) {
+    recursos.iconos[clave] = dataUri(join(base, 'iconos', icono.archivo));
+    recursos.iconosChicos[clave] = dataUri(join(base, 'iconos', icono.chico));
+    recursos.siluetas[clave] = dataUri(join(base, 'iconos', icono.silueta));
+  }
+  recursos.logo = dataUri(join(base, 'iconos', iconos.logo.archivo));
+  recursos.logoClaro = dataUri(join(base, 'iconos', iconos.logo.claro));
+  cache = { estilos, script, recursos, clavesIconos: new Set(Object.keys(iconos.iconos)) };
+  return cache;
+}

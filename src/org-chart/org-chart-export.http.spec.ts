@@ -47,7 +47,7 @@ import { OrgChartVideoStreamService } from './video/org-chart-video-stream.servi
 import { OrgChartChangeTokenService } from './org-chart-change-token.service';
 import { OrgChartVersionReadPlanInterceptor } from './org-chart-version-read-plan.interceptor';
 import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
-import { PdfRenderError } from './pdf-export/pdf-renderer.service';
+import { PdfRenderError } from './pdf-export/pdf-render.client';
 
 const JWT_SECRET = 'jwt-secreto-solo-para-pruebas';
 const HTML = 'ORG_DIRECTORY_EXPORT_HTML';
@@ -109,7 +109,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
   };
   let logged: string[];
   /**
-   * Doble del generador PDF: Chromium se prueba en test/qa/pdf-export. Aquí
+   * Doble del generador PDF: el renderizador se prueba en servicios/renderizador-pdf. Aquí
    * importa la cadena HTTP → permiso → misma lectura → auditoría.
    */
   let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };

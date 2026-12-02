@@ -1,0 +1,276 @@
+/**
+ * Contrato interno backend → renderizador, versión `organigrama-pdf/1`.
+ *
+ * POST /v1/render · multipart/form-data:
+ *   - parte `solicitud` (application/json):
+ *       { "contrato": "organigrama-pdf/1",
+ *         "modelo": <PdfDocumentModel>,          // estructura ya calculada por el backend
+ *         "fotos": { "<personId>": { "grande": bool } } }   // qué fotos vienen y su uso
+ *   - una parte binaria `foto` por persona, con nombre de archivo = personId
+ *     (bytes originales de la imagen, ya validados por el backend).
+ * Respuesta 200: application/pdf (+ cabeceras X-Pdf-*: páginas, fotos, avisos, tiempos).
+ * Errores: application/json { codigo, mensaje, solicitud } con el estado HTTP.
+ *
+ * Por qué modelo estructurado y no HTML preparado:
+ *  - El renderizador acepta DATOS validados contra este esquema, no marcado
+ *    arbitrario: menor superficie de ataque (nada de HTML/JS/URL ajenos).
+ *  - La plantilla (fuentes, iconos, ~1,6 MB) vive en el renderizador: no viaja
+ *    en cada solicitud; el backend envía ~100 KB de modelo + las fotos.
+ *  - Las fotos viajan en BINARIO (multipart): sin base64 en el backend (menos
+ *    CPU y memoria en su event loop) y se decodifican en el renderizador, el
+ *    proceso aislado (las imágenes de terceros son la entrada más riesgosa).
+ *  - Los textos institucionales son parte del modelo (configuración del
+ *    backend): cambiarlos no toca el renderizador.
+ *
+ * Este archivo es la ÚNICA definición del contrato del lado del renderizador;
+ * el backend lo verifica con una prueba de contrato (pdf-render.contrato.spec.ts)
+ * que valida un modelo real con esta misma función.
+ */
+
+export const CONTRATO = 'organigrama-pdf/1';
+
+export type PdfPersona = { id: string; nombre: string; cargo: string; foto: boolean };
+export type PdfSeccion = { nombre: string; corto: string; icono: string; color: string };
+export type PdfEquipo = {
+  lider: PdfPersona;
+  nombre: string;
+  icono: string;
+  color: string;
+  miembros: PdfPersona[];
+  subequipos: PdfEquipo[];
+  total: number;
+  nivel: number;
+};
+export type PdfCoordinacion = {
+  clave: string;
+  seccion: PdfSeccion;
+  area: string;
+  responsable: PdfPersona | null;
+  staff: PdfPersona[];
+  equipos: PdfEquipo[];
+  personas: number;
+  numEquipos: number;
+  niveles: number;
+};
+export type PdfDocumentModel = {
+  version: string;
+  fecha: string;
+  fechaCorta: string;
+  total: number;
+  niveles: number;
+  equiposTotal: number;
+  direccion: { clave: 'direccion'; seccion: PdfSeccion; responsable: PdfPersona | null; personas: number };
+  coordinacionGeneral: {
+    clave: 'coordinacionGeneral';
+    seccion: PdfSeccion;
+    responsable: PdfPersona;
+    equipo: PdfPersona[];
+    directosDireccion: PdfPersona[];
+    personas: number;
+    personasCoordinaciones: number;
+  } | null;
+  coordinaciones: PdfCoordinacion[];
+  anexo: PdfCoordinacion | null;
+  textos: Record<string, { texto: string; aprobado: boolean }>;
+};
+export type SolicitudRender = {
+  contrato: typeof CONTRATO;
+  modelo: PdfDocumentModel;
+  fotos: Record<string, { grande: boolean }>;
+};
+
+export const LIMITES_MODELO = {
+  personas: 5000,
+  coordinaciones: 80,
+  profundidadEquipos: 12,
+  texto: 2000,
+  nombre: 200,
+  cargo: 300,
+  corto: 120,
+  textos: 200,
+};
+
+export class ErrorContrato extends Error {
+  constructor(readonly ruta: string, motivo: string) {
+    super(`${ruta}: ${motivo}`);
+  }
+}
+
+const ID = /^[0-9]{1,15}$/;
+const COLOR = /^(#[0-9a-fA-F]{6})?$/;
+const CLAVE = /^[A-Za-z0-9-]{1,80}$/;
+
+/**
+ * Valida la parte `solicitud`. `iconos` = claves de icono de la plantilla
+ * (lista blanca). Devuelve la solicitud tipada o lanza ErrorContrato.
+ * Además cuenta las personas distintas (límite de tamaño).
+ */
+export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): SolicitudRender {
+  const personas = new Set<string>();
+  const obj = (v: unknown, r: string): Record<string, unknown> => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new ErrorContrato(r, 'se esperaba un objeto');
+    return v as Record<string, unknown>;
+  };
+  const txt = (v: unknown, r: string, max: number, patron?: RegExp): string => {
+    if (typeof v !== 'string') throw new ErrorContrato(r, 'se esperaba texto');
+    if (v.length > max) throw new ErrorContrato(r, `texto de más de ${max} caracteres`);
+    if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(v)) throw new ErrorContrato(r, 'caracteres de control');
+    if (patron && !patron.test(v)) throw new ErrorContrato(r, 'formato no admitido');
+    return v;
+  };
+  const ent = (v: unknown, r: string, max = 1_000_000): number => {
+    if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > max) throw new ErrorContrato(r, 'entero fuera de rango');
+    return v as number;
+  };
+  const bool = (v: unknown, r: string): boolean => {
+    if (typeof v !== 'boolean') throw new ErrorContrato(r, 'se esperaba booleano');
+    return v;
+  };
+  const arr = (v: unknown, r: string, max: number): unknown[] => {
+    if (!Array.isArray(v)) throw new ErrorContrato(r, 'se esperaba una lista');
+    if (v.length > max) throw new ErrorContrato(r, `más de ${max} elementos`);
+    return v;
+  };
+  const icono = (v: unknown, r: string) => {
+    const s = txt(v, r, 80);
+    if (s && !iconos.has(s)) throw new ErrorContrato(r, 'icono desconocido');
+  };
+  const persona = (v: unknown, r: string) => {
+    const p = obj(v, r);
+    personas.add(txt(p.id, `${r}.id`, 15, ID));
+    if (personas.size > LIMITES_MODELO.personas) throw new ErrorContrato(r, 'demasiadas personas');
+    txt(p.nombre, `${r}.nombre`, LIMITES_MODELO.nombre);
+    txt(p.cargo, `${r}.cargo`, LIMITES_MODELO.cargo);
+    bool(p.foto, `${r}.foto`);
+  };
+  const personaONulo = (v: unknown, r: string) => (v === null ? null : persona(v, r));
+  const seccion = (v: unknown, r: string) => {
+    const s = obj(v, r);
+    txt(s.nombre, `${r}.nombre`, LIMITES_MODELO.corto);
+    txt(s.corto, `${r}.corto`, LIMITES_MODELO.corto);
+    icono(s.icono, `${r}.icono`);
+    txt(s.color, `${r}.color`, 7, COLOR);
+  };
+  const equipo = (v: unknown, r: string, prof: number) => {
+    if (prof > LIMITES_MODELO.profundidadEquipos) throw new ErrorContrato(r, 'equipos demasiado anidados');
+    const e = obj(v, r);
+    persona(e.lider, `${r}.lider`);
+    txt(e.nombre, `${r}.nombre`, LIMITES_MODELO.corto * 2);
+    icono(e.icono, `${r}.icono`);
+    txt(e.color, `${r}.color`, 7, COLOR);
+    arr(e.miembros, `${r}.miembros`, LIMITES_MODELO.personas).forEach((m, i) => persona(m, `${r}.miembros[${i}]`));
+    arr(e.subequipos, `${r}.subequipos`, LIMITES_MODELO.personas).forEach((s, i) => equipo(s, `${r}.subequipos[${i}]`, prof + 1));
+    ent(e.total, `${r}.total`);
+    ent(e.nivel, `${r}.nivel`, 50);
+  };
+  const coordinacion = (v: unknown, r: string) => {
+    const c = obj(v, r);
+    txt(c.clave, `${r}.clave`, 80, CLAVE);
+    seccion(c.seccion, `${r}.seccion`);
+    txt(c.area, `${r}.area`, LIMITES_MODELO.corto * 2);
+    personaONulo(c.responsable, `${r}.responsable`);
+    arr(c.staff, `${r}.staff`, LIMITES_MODELO.personas).forEach((p, i) => persona(p, `${r}.staff[${i}]`));
+    arr(c.equipos, `${r}.equipos`, LIMITES_MODELO.personas).forEach((e, i) => equipo(e, `${r}.equipos[${i}]`, 1));
+    ent(c.personas, `${r}.personas`);
+    ent(c.numEquipos, `${r}.numEquipos`);
+    ent(c.niveles, `${r}.niveles`, 100);
+  };
+
+  const s = obj(dato, 'solicitud');
+  if (s.contrato !== CONTRATO) throw new ErrorContrato('solicitud.contrato', `se esperaba ${CONTRATO}`);
+  const m = obj(s.modelo, 'modelo');
+  txt(m.version, 'modelo.version', LIMITES_MODELO.corto * 2);
+  txt(m.fecha, 'modelo.fecha', 60);
+  txt(m.fechaCorta, 'modelo.fechaCorta', 30);
+  ent(m.total, 'modelo.total');
+  ent(m.niveles, 'modelo.niveles', 100);
+  ent(m.equiposTotal, 'modelo.equiposTotal');
+  const d = obj(m.direccion, 'modelo.direccion');
+  if (d.clave !== 'direccion') throw new ErrorContrato('modelo.direccion.clave', 'se esperaba «direccion»');
+  seccion(d.seccion, 'modelo.direccion.seccion');
+  personaONulo(d.responsable, 'modelo.direccion.responsable');
+  ent(d.personas, 'modelo.direccion.personas');
+  if (m.coordinacionGeneral !== null) {
+    const cg = obj(m.coordinacionGeneral, 'modelo.coordinacionGeneral');
+    if (cg.clave !== 'coordinacionGeneral') throw new ErrorContrato('modelo.coordinacionGeneral.clave', 'clave inválida');
+    seccion(cg.seccion, 'modelo.coordinacionGeneral.seccion');
+    persona(cg.responsable, 'modelo.coordinacionGeneral.responsable');
+    arr(cg.equipo, 'modelo.coordinacionGeneral.equipo', LIMITES_MODELO.personas).forEach((p, i) => persona(p, `modelo.coordinacionGeneral.equipo[${i}]`));
+    arr(cg.directosDireccion, 'modelo.coordinacionGeneral.directosDireccion', LIMITES_MODELO.personas).forEach((p, i) =>
+      persona(p, `modelo.coordinacionGeneral.directosDireccion[${i}]`),
+    );
+    ent(cg.personas, 'modelo.coordinacionGeneral.personas');
+    ent(cg.personasCoordinaciones, 'modelo.coordinacionGeneral.personasCoordinaciones');
+  }
+  arr(m.coordinaciones, 'modelo.coordinaciones', LIMITES_MODELO.coordinaciones).forEach((c, i) => coordinacion(c, `modelo.coordinaciones[${i}]`));
+  if (m.anexo !== null) coordinacion(m.anexo, 'modelo.anexo');
+  const textos = obj(m.textos, 'modelo.textos');
+  const claves = Object.keys(textos);
+  if (claves.length > LIMITES_MODELO.textos) throw new ErrorContrato('modelo.textos', 'demasiados textos');
+  for (const k of claves) {
+    txt(k, `modelo.textos[${k}]`, 80, CLAVE);
+    const t = obj(textos[k], `modelo.textos.${k}`);
+    txt(t.texto, `modelo.textos.${k}.texto`, LIMITES_MODELO.texto);
+    bool(t.aprobado, `modelo.textos.${k}.aprobado`);
+  }
+
+  const f = obj(s.fotos, 'fotos');
+  for (const [id, v] of Object.entries(f)) {
+    if (!ID.test(id)) throw new ErrorContrato(`fotos[${id.slice(0, 20)}]`, 'id inválido');
+    if (!personas.has(id)) throw new ErrorContrato(`fotos[${id}]`, 'foto de una persona que no está en el modelo');
+    bool(obj(v, `fotos[${id}]`).grande, `fotos[${id}].grande`);
+  }
+  return s as unknown as SolicitudRender;
+}
+
+/** Tipo real de la imagen por su firma (no por la cabecera declarada). */
+export function tipoImagen(b: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.toString('ascii', 0, 6))) return 'image/gif';
+  return null;
+}
+
+/**
+ * Dimensiones declaradas en la CABECERA de la imagen, leídas sin decodificar
+ * (JPEG SOFn, PNG IHDR, WebP VP8/VP8L/VP8X, GIF). null si no se pueden leer:
+ * la imagen se rechaza (protección ante imágenes enormes o malformadas).
+ */
+export function dimensiones(b: Buffer): { ancho: number; alto: number } | null {
+  try {
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      let o = 2;
+      while (o + 9 < b.length) {
+        if (b[o] !== 0xff) return null;
+        const marca = b[o + 1];
+        if (marca === 0xd8 || (marca >= 0xd0 && marca <= 0xd7) || marca === 0x01) {
+          o += 2;
+          continue;
+        }
+        const largo = b.readUInt16BE(o + 2);
+        if (marca >= 0xc0 && marca <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marca)) {
+          return { alto: b.readUInt16BE(o + 5), ancho: b.readUInt16BE(o + 7) };
+        }
+        if (largo < 2) return null;
+        o += 2 + largo;
+      }
+      return null;
+    }
+    if (tipoImagen(b) === 'image/png') return { ancho: b.readUInt32BE(16), alto: b.readUInt32BE(20) };
+    if (tipoImagen(b) === 'image/webp') {
+      const f = b.toString('ascii', 12, 16);
+      if (f === 'VP8X') return { ancho: 1 + b.readUIntLE(24, 3), alto: 1 + b.readUIntLE(27, 3) };
+      if (f === 'VP8 ') return { ancho: b.readUInt16LE(26) & 0x3fff, alto: b.readUInt16LE(28) & 0x3fff };
+      if (f === 'VP8L') {
+        const v = b.readUInt32LE(21);
+        return { ancho: (v & 0x3fff) + 1, alto: ((v >> 14) & 0x3fff) + 1 };
+      }
+      return null;
+    }
+    if (tipoImagen(b) === 'image/gif') return { ancho: b.readUInt16LE(6), alto: b.readUInt16LE(8) };
+  } catch {
+    return null;
+  }
+  return null;
+}

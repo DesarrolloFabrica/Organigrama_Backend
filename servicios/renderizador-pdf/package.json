@@ -1,0 +1,22 @@
+{
+  "name": "organigrama-renderizador-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servicio interno que convierte el modelo del organigrama en PDF con Chromium. Sin base de datos, sin secretos del backend, sin usuarios finales.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/servidor.js",
+    "test": "npm run build && node --test --test-concurrency=1 \"dist/test/*.test.js\""
+  },
+  "dependencies": {
+    "playwright-core": "1.60.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.12.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -4,24 +4,32 @@
  *   datos del exportador (misma instantánea que Excel/HTML)
  *     → estructura (pdf-structure.builder.ts, función pura)
  *     → fotografías (pdf-photos.service.ts, sistema de fotos existente)
- *     → plantilla + datos (pdf-assets.service.ts, pdf-html.builder.ts)
- *     → Chromium (pdf-renderer.service.ts) → PDF
+ *     → RENDERIZADOR INDEPENDIENTE (pdf-render.client.ts → servicios/renderizador-pdf)
+ *     → PDF
  *
  * Autorización y auditoría NO están aquí: las aplica
  * OrgChartDirectoryExportService.runAuditedExport, igual que a HTML y Excel.
- * Este servicio solo se invoca después de verificar el permiso.
+ * Este servicio solo se invoca después de verificar el permiso, y el archivo
+ * se entrega al usuario solo después de registrar la auditoría.
+ *
+ * El backend no contiene Chromium: si el renderizador no está disponible, el
+ * PDF responde 503 con un código claro y el resto de la aplicación
+ * (organigrama, vacantes, fotos, videos, HTML y Excel) sigue igual.
  */
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { CoordinationPlacement } from '../org-chart-directory-coordinations';
 import type { PdfGenerationStats } from './pdf-document.model';
-import { construirHtmlPdf } from './pdf-html.builder';
-import { PdfAssetsService } from './pdf-assets.service';
+import { getPdfExportConfig } from './pdf-export.config';
 import { PdfPhotosService } from './pdf-photos.service';
-import { PdfRendererService } from './pdf-renderer.service';
+import { PdfRenderClient, PdfRenderError } from './pdf-render.client';
 import {
   construirEstructuraPdf,
   idsRetratoGrande,
-  marcarFotos,
   personasDelDocumento,
   type PdfFuentePersona,
 } from './pdf-structure.builder';
@@ -39,25 +47,68 @@ export type PdfEntrada = {
 @Injectable()
 export class OrgChartPdfExportService {
   private readonly log = new Logger(OrgChartPdfExportService.name);
+  private readonly cliente: PdfRenderClient;
+  private activos = 0;
+  private readonly cola: Array<() => void> = [];
 
   constructor(
-    private readonly assets: PdfAssetsService,
     private readonly photos: PdfPhotosService,
-    private readonly renderer: PdfRendererService,
-  ) {}
+    @Optional() cliente?: PdfRenderClient,
+  ) {
+    this.cliente = cliente ?? new PdfRenderClient();
+  }
+
+  /** Estado de la admisión (pruebas y diagnóstico). */
+  estado(): { activos: number; enCola: number } {
+    return { activos: this.activos, enCola: this.cola.length };
+  }
 
   /**
-   * Reserva un turno del generador para TODA la exportación (lectura de datos,
-   * fotos y render). Sin turno disponible → 503 PDF_BUSY inmediato.
+   * Reserva un turno para TODA la exportación (lectura de datos, fotos y
+   * llamada al renderizador). La admisión ocurre ANTES de leer la base y de
+   * descargar fotos: sin turno ni lugar en la cola → 503 PDF_BUSY inmediato,
+   * sin consumir conexiones de base de datos ni red. Si el renderizador no
+   * está configurado, también se rechaza antes de leer.
    */
-  conTurno<T>(trabajo: () => Promise<T>): Promise<T> {
-    return this.renderer.conTurno(trabajo);
+  async conTurno<T>(trabajo: () => Promise<T>): Promise<T> {
+    const config = getPdfExportConfig();
+    if (!config.renderUrl) {
+      throw Object.assign(
+        new ServiceUnavailableException({
+          message: 'La exportación PDF no está disponible en este entorno.',
+          code: 'PDF_RENDER_NOT_CONFIGURED',
+        }),
+        { codigoAuditoria: 'PDF_RENDER_NOT_CONFIGURED' },
+      );
+    }
+    if (this.activos >= config.maxConcurrentRenders) {
+      if (this.cola.length >= config.maxQueue) {
+        throw new ServiceUnavailableException({
+          message:
+            'El generador de PDF está ocupado. Intenta de nuevo en un momento.',
+          code: 'PDF_BUSY',
+        });
+      }
+      // El turno se TRANSFIERE al liberar (activos no baja ni sube): nadie
+      // puede colarse entre la liberación y el despertar del que esperaba.
+      await new Promise<void>((resolve) => this.cola.push(resolve));
+    } else {
+      this.activos += 1;
+    }
+    try {
+      return await trabajo();
+    } finally {
+      const siguiente = this.cola.shift();
+      if (siguiente) siguiente();
+      else this.activos = Math.max(0, this.activos - 1);
+    }
   }
 
   /** Genera el PDF. Debe llamarse dentro de `conTurno`. */
   async generar(
     entrada: PdfEntrada,
   ): Promise<{ buffer: Buffer; personas: number; stats: PdfGenerationStats }> {
+    const config = getPdfExportConfig();
     const t0 = Date.now();
     const modelo = construirEstructuraPdf({
       personas: entrada.personas,
@@ -68,60 +119,63 @@ export class OrgChartPdfExportService {
     });
     const msDatos = Date.now() - t0;
 
-    // Motor primero: si Chromium no arranca, se falla antes de descargar fotos.
-    await this.renderer.preparar();
-
     const t1 = Date.now();
     const personas = personasDelDocumento(modelo);
     const grandes = idsRetratoGrande(modelo);
-    const { fotos, omitidas, variantesGoogle } = await this.photos.obtener(
+    // Comprobación del renderizador EN PARALELO con las fotos: si no está, se
+    // falla de inmediato y se deja de pedir fotos (en Cloud Run, además, la
+    // comprobación despierta una instancia mientras se descargan las fotos).
+    const parar = new AbortController();
+    const salud = this.cliente.comprobar(config).catch((error: unknown) => {
+      parar.abort();
+      throw error;
+    });
+    const fotosPendientes = this.photos.obtener(
       personas.map((p) => ({
         id: p.id,
         photoUrl: entrada.photoUrlById.get(p.id) ?? null,
         grande: grandes.has(p.id),
       })),
+      parar.signal,
     );
+    fotosPendientes.catch(() => undefined);
+    await salud;
+    const { fotos, omitidas, variantesGoogle } = await fotosPendientes;
     const msObtencion = Date.now() - t1;
 
-    const plantilla = this.assets.plantilla();
-    const generacion = await this.renderer.generar({
-      fotos,
-      grandes,
-      construirHtml: (fotosOptimizadas) => {
-        marcarFotos(modelo, new Set(Object.keys(fotosOptimizadas)));
-        return construirHtmlPdf({
-          estilos: plantilla.estilos,
-          script: plantilla.script,
-          modelo,
-          recursos: plantilla.recursos,
-          fotos: fotosOptimizadas,
-        });
-      },
-    });
+    const g = await this.cliente.generar(config, { modelo, fotos, grandes });
 
     const stats: PdfGenerationStats = {
-      paginas: generacion.paginas,
-      bytes: generacion.pdf.length,
+      paginas: g.paginas,
+      bytes: g.pdf.length,
       personas: modelo.total,
-      fotosIncrustadas: generacion.fotosIncrustadas,
+      fotosIncrustadas: g.fotosIncrustadas,
       fotosOmitidas: {
         ...omitidas,
-        ...(generacion.fotosDanadas ? { danada: generacion.fotosDanadas } : {}),
+        ...(g.fotosDanadas ? { danada: g.fotosDanadas } : {}),
+        ...(g.fotosNoEnviadas ? { 'limite-envio': g.fotosNoEnviadas } : {}),
       },
       variantesGoogle,
       msDatos,
-      msFotos: msObtencion + generacion.msFotos,
-      msRender: generacion.msRender,
-      avisosMaquetacion: generacion.avisosMaquetacion.length,
+      msFotos: msObtencion + g.msFotos,
+      msRender: g.msRender,
+      msLlamada: g.msLlamada,
+      bytesEnviados: g.bytesEnviados,
+      avisosMaquetacion: g.avisosMaquetacion,
+      solicitudesBloqueadas: g.solicitudesBloqueadas,
+      ...(g.avisosDetalle ? { avisosDetalle: g.avisosDetalle } : {}),
     };
-    // Solo conteos y tiempos: nunca nombres, cargos ni URLs.
+    // Solo conteos, tiempos y el id de la solicitud: nunca nombres, cargos ni URLs.
     this.log.log(
-      `[OrgChartPdfExport] paginas=${stats.paginas} bytes=${stats.bytes} personas=${stats.personas} ` +
-        `coordinaciones=${modelo.coordinaciones.length} anexo=${modelo.anexo?.personas ?? 0} ` +
-        `fotos=${stats.fotosIncrustadas} omitidas=${JSON.stringify(stats.fotosOmitidas)} ` +
-        `ms(datos=${msDatos} fotos=${stats.msFotos} render=${stats.msRender}) ` +
-        `avisosMaquetacion=${stats.avisosMaquetacion}`,
+      `[OrgChartPdfExport] solicitud=${g.idSolicitud} paginas=${stats.paginas} bytes=${stats.bytes} ` +
+        `personas=${stats.personas} coordinaciones=${modelo.coordinaciones.length} ` +
+        `anexo=${modelo.anexo?.personas ?? 0} fotos=${stats.fotosIncrustadas} ` +
+        `omitidas=${JSON.stringify(stats.fotosOmitidas)} enviados=${g.bytesEnviados} ` +
+        `ms(datos=${msDatos} fotos=${stats.msFotos} render=${stats.msRender} llamada=${g.msLlamada}) ` +
+        `avisosMaquetacion=${stats.avisosMaquetacion} bloqueadas=${stats.solicitudesBloqueadas}`,
     );
-    return { buffer: generacion.pdf, personas: modelo.total, stats };
+    return { buffer: g.pdf, personas: modelo.total, stats };
   }
 }
+
+export { PdfRenderError };

@@ -510,29 +510,3 @@ export function idsRetratoGrande(m: PdfDocumentModel): Set<string> {
     ].filter((x): x is string => Boolean(x)),
   );
 }
-
-/** Marca `foto: true` en todas las apariciones de las personas con foto incrustada. */
-export function marcarFotos(
-  m: PdfDocumentModel,
-  conFoto: ReadonlySet<string>,
-): void {
-  const marcar = (p: PdfPersona | null | undefined) => {
-    if (p) p.foto = conFoto.has(p.id);
-  };
-  const equipo = (e: PdfEquipo): void => {
-    marcar(e.lider);
-    e.miembros.forEach(marcar);
-    e.subequipos.forEach(equipo);
-  };
-  marcar(m.direccion.responsable);
-  if (m.coordinacionGeneral) {
-    marcar(m.coordinacionGeneral.responsable);
-    m.coordinacionGeneral.equipo.forEach(marcar);
-    m.coordinacionGeneral.directosDireccion.forEach(marcar);
-  }
-  for (const c of [...m.coordinaciones, ...(m.anexo ? [m.anexo] : [])]) {
-    marcar(c.responsable);
-    c.staff.forEach(marcar);
-    c.equipos.forEach(equipo);
-  }
-}

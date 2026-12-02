@@ -5,9 +5,15 @@
  * - El servidor (pdf-structure.builder.ts) calcula la estructura completa:
  *   Dirección, Coordinación General, coordinaciones, equipos, sub-equipos e
  *   indicadores. Nada de esto se calcula en el navegador.
- * - La plantilla (plantilla/maquetador.js, ejecutada por Chromium) solo
- *   compone páginas, mide y pagina. Su forma de datos es la del prototipo
- *   aprobado (`_integracion/prototipo-pdf/js/estructura.js`).
+ * - La plantilla (servicios/renderizador-pdf/plantilla, ejecutada por
+ *   Chromium en el RENDERIZADOR INDEPENDIENTE) solo compone páginas, mide y
+ *   pagina. Su forma de datos es la del prototipo aprobado
+ *   (`_integracion/prototipo-pdf/js/estructura.js`).
+ *
+ * Este modelo es la parte `modelo` del contrato interno organigrama-pdf/1.
+ * El renderizador lo valida con su propia copia de los tipos
+ * (servicios/renderizador-pdf/src/contrato.ts); la prueba
+ * pdf-render.contract.spec.ts comprueba que un modelo real del backend la cumple.
  *
  * Sin datos personales innecesarios: solo id interno, nombre, cargo y si tiene
  * fotografía. Ni cédula, ni correos, ni teléfonos.
@@ -20,7 +26,7 @@ export type PdfPersona = {
   nombre: string;
   /** Cargo vigente resuelto (overrides incluidos), en el texto de la BD. */
   cargo: string;
-  /** true si la persona tiene una fotografía incrustada en `fotos`. */
+  /** El backend envía false; el renderizador lo pone en true al incrustar su foto. */
   foto: boolean;
 };
 
@@ -111,17 +117,6 @@ export type PdfDocumentModel = {
   textos: Record<string, { texto: string; aprobado: boolean }>;
 };
 
-/** Recursos incrustados (data URIs) que la plantilla usa por clave. */
-export type PdfRecursos = {
-  /** Iconos a 288 px (medallas grandes). */
-  iconos: Record<string, string>;
-  /** Iconos a 144 px (medallas pequeñas: la mayoría de las apariciones). */
-  iconosChicos: Record<string, string>;
-  siluetas: Record<string, string>;
-  logo: string;
-  logoClaro: string;
-};
-
 /** Estadísticas de una generación (para el log y las pruebas; sin datos personales). */
 export type PdfGenerationStats = {
   paginas: number;
@@ -134,6 +129,14 @@ export type PdfGenerationStats = {
   msRender: number;
   /** Fotos de Google en mayor resolución (PDF_PHOTO_GOOGLE_VARIANTES; 0 si está desactivado). */
   variantesGoogle: { usadas: number; fallidas: number };
+  /** Tiempo total de la llamada al renderizador (envío + render + recepción). */
+  msLlamada: number;
+  /** Bytes enviados al renderizador (modelo + fotos). */
+  bytesEnviados: number;
   /** Textos que no caben en su caja (control de calidad; debería ser 0). */
   avisosMaquetacion: number;
+  /** Peticiones de red que intentó el documento y Chromium bloqueó (debería ser 0). */
+  solicitudesBloqueadas: number;
+  /** Solo QA (PDF_RENDER_DIAGNOSTICO): detalle de avisos; contiene textos, no se registra. */
+  avisosDetalle?: Array<{ pagina: number; clase: string; texto: string }>;
 };

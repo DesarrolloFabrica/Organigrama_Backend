@@ -52,7 +52,7 @@ import {
 } from './org-chart-directory-coordinations';
 import { ORG_CHART_ROOT_PERSON_ID } from './photos/photo.config';
 import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
-import { PdfRenderError } from './pdf-export/pdf-renderer.service';
+import { PdfRenderError } from './pdf-export/pdf-render.client';
 
 type DirectoryQueryRow = {
   person_id: string;

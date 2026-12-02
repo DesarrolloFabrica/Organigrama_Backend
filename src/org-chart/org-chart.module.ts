@@ -80,7 +80,7 @@ import { OrgChartPdfExportModule } from './pdf-export/org-chart-pdf-export.modul
   imports: [
     forwardRef(() => ProfileModule),
 
-    // Exportador PDF (motor Chromium, plantilla y fotos incrustadas).
+    // Exportador PDF (estructura y fotos; el documento lo genera el renderizador independiente).
     OrgChartPdfExportModule,
 
     PermissionsModule,

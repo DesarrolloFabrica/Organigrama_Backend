@@ -29,24 +29,6 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-# Motor del exportador PDF (src/org-chart/pdf-export): chromium-headless-shell
-# de Alpine (el mismo motor Blink sin interfaz gráfica; ~157 MB menos que el
-# paquete `chromium` completo), usado por playwright-core, que NO descarga
-# navegadores. Las fuentes del documento van incrustadas en el HTML;
-# font-dejavu es solo el respaldo para caracteres fuera de esos subconjuntos.
-# Peso: +~755 MB sin comprimir (Mesa/LLVM, GTK y FFmpeg son dependencias
-# obligatorias del paquete de Alpine). Ver docs/EXPORTADOR-PDF.md §Imagen.
-# - PDF_CHROMIUM_NO_SANDBOX: Cloud Run no permite los namespaces del sandbox de
-#   Chromium; el contenido es propio, sin red (contexto offline, peticiones
-#   abortadas y CSP sin conexiones). Ver docs/EXPORTADOR-PDF.md §Seguridad.
-# - tini como PID 1: Node no recoge procesos huérfanos. Sin un init, cada
-#   cierre o reinicio de Chromium deja procesos zombi (medido: 2 por ciclo) y
-#   SIGTERM no detiene el contenedor (Docker lo mata a los 15 s).
-RUN apk add --no-cache chromium-headless-shell font-dejavu tini \
- && chromium-headless-shell --version
-ENV PDF_CHROMIUM_PATH=/usr/bin/chromium-headless-shell \
-    PDF_CHROMIUM_NO_SANDBOX=true
-
 # Usuario no root (la imagen oficial node ya incluye el usuario `node`)
 RUN chown node:node /app
 USER node
@@ -68,5 +50,4 @@ LABEL org.organigrama.profile-photos-mode=$PROFILE_PHOTOS_MODE
 # Cloud Run inyecta PORT (suele ser 8080). main.ts escucha en 0.0.0.0:PORT
 EXPOSE 8080
 
-ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "dist/main.js"]

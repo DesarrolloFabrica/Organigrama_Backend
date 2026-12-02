@@ -191,6 +191,8 @@ export class PdfPhotosService {
       photoUrl: string | null;
       grande?: boolean;
     }>,
+    /** Detiene la descarga (p. ej. el renderizador no está): no se piden más fotos. */
+    detener?: AbortSignal,
   ): Promise<PdfFotosResultado> {
     const config = getPdfExportConfig();
     const hosts = hostsAdmitidos(config);
@@ -205,6 +207,7 @@ export class PdfPhotosService {
     const cola = [...personas];
     const trabajador = async () => {
       for (let p = cola.shift(); p; p = cola.shift()) {
+        if (detener?.aborted) return;
         const restante = limite - Date.now();
         if (restante <= 0) {
           omitir('tiempo-agotado');

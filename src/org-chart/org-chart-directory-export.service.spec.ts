@@ -18,7 +18,7 @@ import {
 } from './org-chart-version-read-plan';
 import type { OrgViewerContext } from './org-viewer-context';
 import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
-import { PdfRenderError } from './pdf-export/pdf-renderer.service';
+import { PdfRenderError } from './pdf-export/pdf-render.client';
 
 /** Todos los datos son sintéticos: ningún nombre/correo/documento es real. */
 const AUTHORIZED = 'exportador.sintetico@example.test';
@@ -134,7 +134,7 @@ describe('OrgChartDirectoryExportService', () => {
   };
   let audit: { record: jest.Mock; recordBestEffort: jest.Mock };
   let orgChartService: { getRoleNameOverridesForVersion: jest.Mock };
-  /** Doble del generador PDF (Chromium se prueba aparte, en test/qa/pdf-export). */
+  /** Doble del generador PDF (el renderizador se prueba en servicios/renderizador-pdf). */
   let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };
   let granted: string[];
   let rows: Record<string, unknown>[];

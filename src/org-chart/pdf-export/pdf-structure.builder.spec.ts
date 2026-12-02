@@ -24,7 +24,6 @@ import {
   construirEstructuraPdf,
   fechasDocumento,
   idsRetratoGrande,
-  marcarFotos,
   personasDelDocumento,
   type PdfFuentePersona,
 } from './pdf-structure.builder';
@@ -255,17 +254,6 @@ describe('construirEstructuraPdf', () => {
     );
   });
 
-  it('marcarFotos marca TODAS las apariciones (también la repetida en dos coordinaciones)', () => {
-    const m = construirEstructuraPdf(fuente());
-    marcarFotos(m, new Set(['25', '1']));
-    const conFoto = (json: string) =>
-      json.split(
-        '"id":"25","nombre":"Xavier Dos Coordinaciones","cargo":"DESARROLLADOR","foto":true',
-      ).length - 1;
-    expect(conFoto(JSON.stringify(m.coordinaciones))).toBe(2);
-    expect(m.direccion.responsable?.foto).toBe(true);
-    expect(m.coordinacionGeneral!.responsable.foto).toBe(false);
-  });
 
   it('determinista: la misma entrada produce el mismo modelo', () => {
     expect(JSON.stringify(construirEstructuraPdf(fuente()))).toBe(

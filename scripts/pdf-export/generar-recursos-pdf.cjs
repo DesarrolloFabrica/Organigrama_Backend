@@ -2,7 +2,7 @@
  * Exportador PDF · Generador de recursos gráficos (iconos, siluetas y logo).
  *
  * Lee los PNG OFICIALES del frontend (no los modifica) y escribe en
- * src/org-chart/pdf-export/plantilla/iconos/:
+ * servicios/renderizador-pdf/plantilla/iconos/:
  *   - <clave>.webp          icono a color, 288 px de lado mayor (medallas grandes; ~280 ppp en la mayor).
  *   - <clave>-chico.webp    icono a color, 144 px (medallas pequeñas: índice, leyendas,
  *                           fichas de equipo…). Chromium incrusta una copia por cada
@@ -29,12 +29,15 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const { chromium } = require('playwright-core');
+const { chromium } = require(
+  // playwright-core vive en el renderizador independiente (fase 6); el backend ya no lo declara.
+  require.resolve('playwright-core', { paths: [require('node:path').resolve(__dirname, '../../servicios/renderizador-pdf')] }),
+);
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const FRONTEND = path.resolve(process.argv[2] || path.join(RAIZ, '..', 'frontend-pdf'));
 const ICONOS_FE = path.join(FRONTEND, 'src', 'features', 'org-chart', 'assets', 'coordination-icons');
-const SALIDA = path.join(RAIZ, 'src', 'org-chart', 'pdf-export', 'plantilla', 'iconos');
+const SALIDA = path.join(RAIZ, 'servicios', 'renderizador-pdf', 'plantilla', 'iconos');
 
 /** clave → archivo oficial (relativo a coordination-icons). Única lista de iconos del PDF. */
 const ICONOS = {

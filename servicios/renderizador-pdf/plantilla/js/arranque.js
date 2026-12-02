@@ -27,7 +27,8 @@
   function normalizar(modelo, fotos) {
     const persona = (p) => {
       if (!p) return null;
-      p.foto = p.foto && fotos[p.id] ? fotos[p.id] : '';
+      // La foto la decide el renderizador: hay foto si llegó y se pudo optimizar.
+      p.foto = fotos[p.id] ? fotos[p.id] : '';
       return p;
     };
     const equipo = (e) => {

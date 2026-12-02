@@ -14,7 +14,8 @@
  *   fuentes; scripts solo en línea (los de la plantilla).
  * - El renderizador, además, bloquea toda petición de red de la página.
  */
-import type { PdfDocumentModel, PdfRecursos } from './pdf-document.model';
+import type { PdfDocumentModel } from './contrato';
+import type { PdfRecursos } from './plantilla';
 
 /** Separadores de línea y de párrafo Unicode (válidos en JSON, conflictivos en <script>). */
 const SEPARADOR_LINEA = new RegExp(String.fromCharCode(0x2028), 'g');
