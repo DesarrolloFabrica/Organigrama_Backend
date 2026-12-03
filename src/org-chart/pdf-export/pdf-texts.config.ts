@@ -26,63 +26,63 @@ export type PdfTextoConfigurado = {
 export const PDF_TEXTOS: Readonly<Record<string, PdfTextoConfigurado>> = {
   direccion: {
     texto:
-      'Encabeza la estructura de Operaciones. De ella depende la Coordinación General, que articula las coordinaciones de la dirección y sus equipos. Este documento presenta su organización vigente y las personas que la integran.',
+      'Dirección que encabeza la estructura de Operaciones y articula, a través de la Coordinación General, el trabajo de sus coordinaciones y equipos.',
     aprobado: false,
-    base: 'Posición raíz del organigrama.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   coordinacionGeneral: {
     texto:
-      'Enlace entre la Dirección General y las coordinaciones de Operaciones. Reúne en un solo punto la articulación de los equipos y cuenta con un equipo directo de apoyo a la gestión operativa.',
+      'Coordinación que articula el trabajo de las diferentes áreas de Operaciones y su relación con la Dirección General, con el apoyo de un equipo de analistas operativos.',
     aprobado: false,
-    base: 'Depende de la Dirección; de ella cuelgan las cabezas de coordinación.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   b2b: {
     texto:
-      'Coordinación orientada a la atención de clientes institucionales y empresariales (modelo B2B, de organización a organización) dentro de la Dirección de Operaciones.',
+      'Coordinación orientada a la gestión de vinculaciones con organizaciones dentro del modelo B2B de la Dirección de Operaciones.',
     aprobado: false,
-    base: 'Sigla del área y cargo «Supervisor B2B». El alcance real debe confirmarse.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   especializaciones: {
     texto:
-      'Coordinación a cargo de la operación de los programas de especialización dentro de la Dirección de Operaciones.',
+      'Coordinación responsable de la operación de los programas de especialización, con un equipo de innovación y transformación educativa.',
     aprobado: false,
-    base: 'Nombre del área y cargo del responsable.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   fabrica: {
     texto:
-      'Coordinación de la fábrica de contenidos y del desarrollo. Agrupa equipos especializados de desarrollo, análisis de contenido, marketing y producción.',
+      'Coordinación orientada a la producción de contenidos y al desarrollo de soluciones digitales, integrando capacidades de diseño, creación de contenidos académicos, producción audiovisual y desarrollo de software.',
     aprobado: false,
-    base: 'Cargo «Coordinador de Fábrica de Contenido y Desarrollo» e iconos de equipos del frontend. Falta confirmar el significado de GIF.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   homologaciones: {
     texto:
-      'Coordinación del servicio de homologaciones. Organiza su trabajo en equipos de homologaciones externas y de transferencias internas.',
+      'Coordinación encargada del servicio de homologaciones, con perfiles de apoyo al servicio y a la gestión académica.',
     aprobado: false,
-    base: 'Nombre del área, cargo «Líder de Servicio» e iconos de equipos del frontend.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   operacionAcademica: {
     texto:
-      'Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un líder y un equipo propio; la coordinación dispone además de un equipo directo de análisis operativo.',
+      'Coordinación responsable de la operación académica de las escuelas, integrada por coordinadores y equipos de innovación y transformación educativa.',
     aprobado: false,
-    base: 'Nombre del área, cargo del responsable y escuelas que cuelgan de ella.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   practicas: {
     texto:
-      'Coordinación de Desarrollo Profesional, responsable del área de Prácticas dentro de la Dirección de Operaciones.',
+      'Coordinación responsable de la gestión de prácticas, integrada por perfiles de facilitación, gestión administrativa, apoyo laboral y psicología organizacional.',
     aprobado: false,
-    base: 'Área «PRACTICAS» y cargo «Coordinador Desarrollo Profesional». Falta decidir el nombre visible.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   proyeccionSocial: {
     texto:
-      'Coordinación de Proyección Social dentro de la Dirección de Operaciones.',
+      'Coordinación orientada a la proyección social de la institución, con capacidades de innovación social, gestión de alianzas y relacionamiento.',
     aprobado: false,
-    base: 'Solo el nombre del área. Falta la descripción de su alcance.',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   saberPro: {
     texto:
-      'Coordinación encargada de los asuntos relacionados con las pruebas Saber Pro dentro de la Dirección de Operaciones.',
+      'Coordinación orientada a los procesos relacionados con las pruebas Saber Pro, con profesionales especializados en competencias, evaluación pedagógica y análisis de resultados.',
     aprobado: false,
-    base: 'Área «SABER PRO» y cargo «Coordinador Pruebas Saber».',
+    base: 'Texto propuesto por el responsable del proyecto (3-dic-2026, fase 8B) para la revisión final; aprobación institucional pendiente.',
   },
   anexo: {
     texto:
