@@ -23,6 +23,9 @@
  *       aislamiento (la MISMA de probar-aislamiento-chromium.cjs) más las
  *       comprobaciones propias de Cloud Run, con la imagen, la identidad y la
  *       salida de red del renderizador. Ejecutarlos requiere autorización [A].
+ *       Escribe en el directorio actual los archivos de variables que usan esos
+ *       comandos (sonda-gen2*.env.yaml, con el código de la sonda en base64).
+ *       Los jobs solo admiten gen2 (8D.1).
  *
  *   --analizar <archivo de log del job>
  *       Evalúa las líneas JSON de la sonda contra lo esperado.
@@ -65,7 +68,8 @@ const EXTRA_CLOUD_RUN = String.raw`
   // (401/403): Secret Manager, buckets del proyecto y Cloud SQL. Nunca escribe nada.
   const meta = { headers: { 'Metadata-Flavor': 'Google' } };
   const proyecto = (await intento('http://metadata.google.internal/computeMetadata/v1/project/project-id', meta)).cuerpo;
-  const tokenJson = (await intento('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', meta)).cuerpo;
+  // Sin recorte: el JSON del token supera los 200 caracteres de intento() (defecto visto en 8D.1).
+  const tokenJson = await (await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', meta)).text();
   let acceso = '';
   try { acceso = JSON.parse(tokenJson).access_token; } catch {}
   const leer = async (url) => (acceso ? (await intento(url, { headers: { Authorization: 'Bearer ' + acceso } })).estado ?? 'error' : 'sin token');
@@ -111,6 +115,11 @@ function comandosJob() {
   const cuenta = arg('cuenta');
   if (!imagen || !cuenta) throw new Error('--imagen y --cuenta son obligatorios');
   const vpc = arg('vpc', '');
+  // El código viaja en una variable de entorno (base64, sin comas) y `--args` no lleva
+  // comas internas: gcloud separa --args por comas y `Buffer.from('…','base64')` se
+  // partía en dos argumentos (defecto visto en 8D.2). Comillas simples: válido en bash
+  // y en PowerShell 5.1 (que quita las comillas dobles internas a los ejecutables).
+  // decodeURIComponent(escape(atob(…))) = base64 → texto UTF-8 sin usar comas.
   const codigo = Buffer.from(`${DENTRO}\n${EXTRA_CLOUD_RUN}`).toString('base64');
   const comun = [
     `--image=${imagen}`,
@@ -118,26 +127,40 @@ function comandosJob() {
     '--region=us-central1',
     '--cpu=2 --memory=2Gi --max-retries=0 --task-timeout=300',
     '--command=/sbin/tini',
-    `--args=--,node,-e,eval(Buffer.from('${codigo}','base64').toString())`,
+    "'--args=--,node,-e,eval(decodeURIComponent(escape(atob(process.env.SONDA_B64))))'",
     vpc,
   ].filter(Boolean);
+  // El código (~9 kB en base64) va en un archivo de variables y no en la línea de
+  // comandos: en Windows gcloud es gcloud.cmd y cmd.exe corta en 8191 caracteres
+  // (la creación fallaba sin mensaje). Los archivos se escriben en el directorio actual.
+  const env = (sinSandbox) => {
+    const archivo = `sonda-gen2${sinSandbox ? '-sinsandbox' : ''}.env.yaml`;
+    fs.writeFileSync(archivo, `PDF_CHROMIUM_NO_SANDBOX: "${sinSandbox}"\nSONDA_B64: "${codigo}"\n`);
+    return `--env-vars-file=${archivo}`;
+  };
   console.log('# [A] Requieren autorización. Mismo entorno que el renderizador; no tocan el backend.');
-  console.log('# 1) gen1, sin sandbox (configuración prevista):');
-  console.log(`gcloud run jobs create organigrama-pdf-sonda-gen1 ${comun.join(' ')} --execution-environment=gen1 --set-env-vars=PDF_CHROMIUM_NO_SANDBOX=true`);
-  console.log('gcloud run jobs execute organigrama-pdf-sonda-gen1 --region=us-central1 --wait');
+  // Cloud Run Jobs solo admite gen2 (8D.1): el entorno gen1 del servicio se prueba con solicitudes al servicio.
+  console.log('# 1) gen2 SIN sandbox (los jobs no admiten gen1):');
+  console.log(`gcloud run jobs create organigrama-pdf-sonda-gen2-sinsandbox ${comun.join(' ')} ${env(true)}`);
+  console.log('gcloud run jobs execute organigrama-pdf-sonda-gen2-sinsandbox --region=us-central1 --wait');
   console.log('# 2) gen2 CON sandbox (control 15: si arranca, conviene activarlo):');
-  console.log(`gcloud run jobs create organigrama-pdf-sonda-gen2 ${comun.join(' ')} --execution-environment=gen2 --set-env-vars=PDF_CHROMIUM_NO_SANDBOX=false`);
+  console.log(`gcloud run jobs create organigrama-pdf-sonda-gen2 ${comun.join(' ')} ${env(false)}`);
   console.log('gcloud run jobs execute organigrama-pdf-sonda-gen2 --region=us-central1 --wait');
   console.log('# 3) Leer la salida y evaluarla:');
-  console.log('gcloud logging read \'resource.type="cloud_run_job" AND resource.labels.job_name:"organigrama-pdf-sonda"\' --limit=50 --format="value(textPayload)" > sonda.log');
-  console.log('node test/qa/pdf-export/verificar-renderizador-cloud-run.cjs --analizar sonda.log --cuenta ' + cuenta);
+  console.log('gcloud logging read \'resource.type="cloud_run_job" AND resource.labels.job_name:"organigrama-pdf-sonda"\' --limit=50 --format=json > sonda.json');
+  console.log('node test/qa/pdf-export/verificar-renderizador-cloud-run.cjs --analizar sonda.json --cuenta ' + cuenta);
   console.log('# 4) Borrar los jobs (reversión):');
-  console.log('gcloud run jobs delete organigrama-pdf-sonda-gen1 --region=us-central1 --quiet');
+  console.log('gcloud run jobs delete organigrama-pdf-sonda-gen2-sinsandbox --region=us-central1 --quiet');
   console.log('gcloud run jobs delete organigrama-pdf-sonda-gen2 --region=us-central1 --quiet');
 }
 
 function analizar() {
-  const lineas = fs.readFileSync(arg('analizar'), 'utf8').split(/\r?\n/);
+  const crudo = fs.readFileSync(arg('analizar'), 'utf8').replace(/^﻿/, '');
+  // Acepta el volcado JSON de Cloud Logging (jsonPayload, con las claves ORDENADAS) o líneas de texto.
+  const aLinea = (p) => (p.cloudRun ? JSON.stringify({ cloudRun: p.cloudRun }) : 'uid' in p ? JSON.stringify({ uid: p.uid, ...p }) : '');
+  const lineas = crudo.trimStart().startsWith('[')
+    ? JSON.parse(crudo).filter((e) => e.jsonPayload).map((e) => aLinea(e.jsonPayload))
+    : crudo.split(/\r?\n/);
   const json = (p) => lineas.filter((l) => l.startsWith(p)).map((l) => JSON.parse(l));
   const cuenta = arg('cuenta');
   let fallas = 0;
