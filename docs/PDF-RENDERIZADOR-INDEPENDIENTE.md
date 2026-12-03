@@ -1151,3 +1151,88 @@ Primero **solo con datos sintéticos**. Los datos reales no se habilitan hasta s
 | 11 | Rendimiento | Documento sintético (197 personas, fotos en alta resolución) desde el backend etiquetado | En frío < 20 s y en caliente < 15 s; memoria del renderizador < 1,5 GiB |
 | 12 | Cancelación | Cortar una solicitud a los 0–200 ms | `render_rechazado` `PDF_CANCELADO` y turno libre en < 1 s; la siguiente solicitud recibe 200 |
 | 13 | Logs | Cloud Logging de ambos servicios tras 1–12 | Sin nombres, correos ni URL de fotos |
+
+
+---
+
+## 16. Fase 8B (3-dic-2026): finalización funcional del exportador PDF
+
+Trabajo solo en local y QA. Sin despliegues, sin *push* y sin cambios en Google Cloud ni en producción.
+
+### 16.1 Textos institucionales
+
+- **Commit bf6a38d.** Los diez textos del responsable del proyecto quedan en `pdf-texts.config.ts`, con `aprobado: false`: el sello «Borrador · por validar» se mantiene.
+- **Sin cambios** en el motor, la plantilla ni las denominaciones visibles.
+- **Documento real** (copia protegida, `datos-reales-pdf/salida/fase8b-revision/`): idéntico a la referencia aprobada de la fase 7.2 **salvo** los diez párrafos descriptivos y la fecha de corte.
+  - Misma letra, sin reducción automática, y 0 avisos de maquetación.
+  - Comparación visual: `datos-reales-pdf/capturas/comparacion-textos-fase72-vs-fase8b.html`.
+
+### 16.2 Entorno QA completo de la candidata
+
+| Componente | Dirección | Detalle |
+|---|---|---|
+| Frontend | http://localhost:5184 | `candidata-frontend-pdf` con Vite (desarrollo) |
+| Backend | http://localhost:3084 | `candidata-backend-pdf/dist`, cwd `qa-pdf-servicio/backend-cwd` |
+| Renderizador | 127.0.0.1:3040 | Contenedor `organigrama-renderizador-qa`, endurecido |
+| Base QA | 127.0.0.1:5436 | `organigrama_qa_pdf`, sintética, marcada `organigrama.environment=qa` |
+| Fotos | http://127.0.0.1:5199/qa-fotos/ | Retratos sintéticos |
+
+**Cuenta con los tres permisos:** `qa_sintetico_export_ambos@cun.edu.co` (persona 900113).
+
+- Permisos concedidos con el script oficial `grant-directory-export --format=all`.
+- Acceso por la pantalla de inicio, en el formulario «Acceso dev», que solo aparece en desarrollo y si la base está marcada como QA. El backend nunca habilita `dev-login` contra producción (`DevLoginSafetyService`).
+
+**Pruebas en navegador real:**
+
+- `probar-boton-ui.cjs`: 13/13.
+  - Cuenta solo PDF y cuenta solo Excel/HTML.
+  - Estado de generación, `aria-busy`, doble clic que produce una sola solicitud y descarga válida.
+  - Permiso revocado con la sesión abierta: mensaje y desaparición del botón.
+- Prueba con la cuenta de los tres permisos: 11/11.
+  - Inicio de sesión real y los tres botones.
+  - Descargas de Excel, HTML y PDF y estado de generación.
+  - Con el renderizador detenido: «No se pudo generar el PDF en este momento. Intenta de nuevo más tarde.», y los botones siguen disponibles.
+  - Recuperación al volver el renderizador.
+
+### 16.3 Permiso y migración
+
+- **Permiso:** `ORG_DIRECTORY_EXPORT_PDF`, en la tabla `core.person_permission`. Es independiente de `ORG_DIRECTORY_EXPORT_HTML`, `ORG_DIRECTORY_EXPORT_XLS` y `ORG_ADMIN`.
+- **Migración 041** (`migrations/041_org_chart_directory_export_audit_pdf.sql`): **aplicada en QA, no en producción.** Probada en una copia desechable de QA:
+  1. ejecutarla de nuevo no cambia nada (idempotente);
+  2. la reversión se impide mientras haya filas `pdf`;
+  3. sin la 041, registrar `pdf` viola el CHECK; por eso el PDF falla de forma segura (503 y sin documento);
+  4. volver a aplicarla restablece el formato.
+- **En producción:** con aprobación, **antes** de conceder `ORG_DIRECTORY_EXPORT_PDF` (§12, paso 6).
+
+### 16.4 Fotografía del Director
+
+- **Hoy:** `1144.webp` (240×240 px, 6 KB) solo está en la carpeta protegida local (`datos-reales-pdf/fotos-manuales-fase6`). El inventario versionado tiene 6 fotos y no la incluye.
+- **Procedimiento definitivo** (`docs/FOTOS-MANUALES.md` §7, **[A]**):
+  1. Conseguir el original autorizado. Se recomienda uno mayor que 240 px: el retrato de la Dirección se imprime a unos 60 mm.
+  2. Subirlo al bucket privado `it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1144.webp`, con `cache-control: private, no-store`.
+  3. Anotar la generación y el SHA256.
+  4. Añadir la entrada al inventario y actualizar la prueba que fija los ids.
+  5. Ejecutar `npm run test:release-assets` y desplegar el backend solo con `scripts/release/desplegar-backend-produccion.ps1`.
+
+### 16.5 Respaldo en GitHub (comandos previstos, NO ejecutados)
+
+**Comprobaciones previas:**
+
+- Ninguna rama remota de los dos repositorios contiene `.github/workflows`.
+- El proyecto no tiene disparadores de Cloud Build.
+- Por lo tanto, publicar estas ramas **no** activa despliegues.
+- Sin `gh`, no se pudieron revisar los *webhooks* del repositorio.
+- Revisión de lo que se publicaría: sin claves, `.env`, fotos de personas ni datos reales. Los iconos `.webp` son emblemas del aplicativo; los únicos nombres de personas ya estaban en producción.
+
+```bash
+# Backend (desde _integracion/candidata-backend-pdf)
+git push -u origin candidata/pdf-produccion-20261202
+git push origin respaldo/pdf-renderizador-independiente-20261202-7d66964
+# Frontend (desde _integracion/candidata-frontend-pdf)
+git push -u origin candidata/exportador-pdf-produccion-20261202
+git push origin respaldo/exportador-pdf-20261201-6e69af2
+# Verificación
+git ls-remote origin candidata/pdf-produccion-20261202 candidata/exportador-pdf-produccion-20261202
+```
+
+Ninguno toca `main` ni crea *pull requests*.
