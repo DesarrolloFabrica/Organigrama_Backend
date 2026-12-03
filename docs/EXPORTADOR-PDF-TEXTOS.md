@@ -67,3 +67,32 @@ certeza.
 | Escuelas de Operación Académica | Escuela de Bellas Artes, de Ingenierías, de Negocios, de Transformación Empresarial y de Transversales (etiquetas del frontend) | Catálogo: «BELLAS ARTES», «INGENIERIA», «NEGOCIOS», «TRANSFORMACIÓN EMPRESARIAL», «TRANSVERSALES». El cargo de la persona 1079 dice «Coordinador escuela transformación negocios» | «Ingeniería» o «Ingenierías». Si Negocios se llama «Negocios» o «Transformación de Negocios». |
 | Coordinaciones con dos nombres | Nombre del área | Frontend: «Desarrollo Profesional» (Prácticas), «Escuela de Especializaciones», «Servicio» (líder de Homologaciones), «Pruebas Saber», «Coordinación B2B» | Nombre visible oficial de cada una. |
 | Cargo «LITE» | «Lite» (cargo tal cual) | 48 personas en Operación Académica y 9 en Especializaciones; en las mismas áreas existe «Líder de innovación y transformación educativa» | Si «LITE» es la sigla de ese cargo, para mostrarla expandida. No se cambió. |
+
+## Propuestas de la fase 7.3 (2-dic-2026), pendientes de aprobación
+
+Las presentó el asistente en la fase 7.3; reemplazan las de la tabla anterior. **No están aplicadas:** el PDF sigue mostrando los textos actuales con «Borrador · por validar».
+
+| Clave | Sección | Texto propuesto | Confirmar |
+|---|---|---|---|
+| `direccion` | Dirección General de Operaciones | Dirección responsable del área de Operaciones. A través de la Coordinación General, orienta el trabajo de las coordinaciones y equipos que presenta este documento. | Misión oficial; el verbo «orienta» |
+| `coordinacionGeneral` | Coordinación General | Coordinación que articula el trabajo de las coordinaciones de Operaciones entre sí y con la Dirección General, con el apoyo de un equipo de analistas operativos. | Funciones oficiales |
+| `operacionAcademica` | Operación Académica | Coordinación de la operación académica de las escuelas. Cada escuela cuenta con un coordinador y un equipo de líderes de innovación y transformación educativa. | Sigla «LITE»; «Analista académica BE»; Ingeniería o Ingenierías |
+| `fabrica` | Fábrica | Coordinación responsable de producir contenidos y desarrollar soluciones digitales. Entre sus funciones están el diseño y la creación de contenidos académicos, la producción audiovisual y el desarrollo de software. | Datos y Marketing; «GIF»; nombre visible |
+| `b2b` | B2B | Coordinación que gestiona las vinculaciones con organizaciones bajo el modelo B2B (de organización a organización). | Qué se vincula |
+| `homologaciones` | Homologaciones | Coordinación que atiende el servicio de homologaciones, incluidas las homologaciones externas y las transferencias internas, con un equipo de servicio y de gestión académica. | Que ambas funciones sigan vigentes |
+| `practicas` | Prácticas / Desarrollo Profesional | Coordinación de Desarrollo Profesional, responsable de la gestión de las prácticas, con facilitadores de prácticas, gestión administrativa, apoyo laboral y psicología organizacional. | Nombre visible; si las prácticas son de estudiantes |
+| `proyeccionSocial` | Proyección Social | Coordinación que desarrolla la proyección social de la institución mediante proyectos de innovación social, alianzas y relacionamiento. | Alcance oficial; relación con el consultorio jurídico |
+| `saberPro` | Saber Pro | Coordinación que prepara y acompaña el proceso de las pruebas Saber Pro, con profesionales por competencia evaluada, especialistas en evaluación pedagógica y análisis estadístico de los resultados. | Si es preparación de estudiantes; nombre visible |
+| `especializaciones` | Especializaciones | Coordinación responsable de la operación de los programas de especialización, con un equipo de líderes de innovación y transformación educativa. | Sigla «LITE»; nombre visible |
+
+### Cómo se aplica la aprobación (cambio localizado)
+
+1. Editar **solo** `src/org-chart/pdf-export/pdf-texts.config.ts`. Por cada clave aprobada:
+   - reemplazar `texto` por el texto aprobado;
+   - poner `aprobado: true` (desaparece el sello «Borrador · por validar» de esa sección);
+   - actualizar `base` con la referencia de la aprobación.
+2. Comprobar:
+   - `npx jest src/org-chart/pdf-export/pdf-texts.config.spec.ts`: claves, límites, sin cifras y copia tal cual al modelo;
+   - `pdf-structure.builder.spec.ts`;
+   - regenerar el documento: solo deben cambiar los párrafos descriptivos y los sellos.
+3. No se toca el constructor del modelo ni el renderizador. Las denominaciones visibles (nombres de secciones) son otra configuración (`pdf-sections.config.ts`) y requieren su propia aprobación.

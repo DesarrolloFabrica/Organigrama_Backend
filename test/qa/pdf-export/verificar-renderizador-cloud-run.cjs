@@ -61,6 +61,19 @@ const EXTRA_CLOUD_RUN = String.raw`
   extra.jwksGoogle = (await intento('https://www.googleapis.com/oauth2/v3/certs')).estado === 200;
   // Ninguna credencial ni secreto en el entorno.
   extra.variablesSensibles = Object.keys(process.env).filter((k) => /DB_|JWT|SECRET|PASSWORD|TOKEN|GOOGLE_APPLICATION|PRIVATE/i.test(k));
+  // Fase 8A: con SU PROPIO token (cuenta sin roles), solo LECTURAS que deben ser rechazadas
+  // (401/403): Secret Manager, buckets del proyecto y Cloud SQL. Nunca escribe nada.
+  const meta = { headers: { 'Metadata-Flavor': 'Google' } };
+  const proyecto = (await intento('http://metadata.google.internal/computeMetadata/v1/project/project-id', meta)).cuerpo;
+  const tokenJson = (await intento('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', meta)).cuerpo;
+  let acceso = '';
+  try { acceso = JSON.parse(tokenJson).access_token; } catch {}
+  const leer = async (url) => (acceso ? (await intento(url, { headers: { Authorization: 'Bearer ' + acceso } })).estado ?? 'error' : 'sin token');
+  extra.accesoDenegado = {
+    secretManager: await leer('https://secretmanager.googleapis.com/v1/projects/' + proyecto + '/secrets'),
+    buckets: await leer('https://storage.googleapis.com/storage/v1/b?project=' + proyecto),
+    cloudSql: await leer('https://sqladmin.googleapis.com/v1/projects/' + proyecto + '/instances'),
+  };
   console.log(JSON.stringify({ cloudRun: extra }));
 })();
 `;
@@ -142,6 +155,11 @@ function analizar() {
     ok('identidad de ejecución = cuenta del renderizador', !cuenta || c.cuentaServicio === cuenta, c.cuentaServicio);
     ok('JWKS de Google accesible (verificación de tokens)', c.jwksGoogle === true);
     ok('sin variables sensibles', c.variablesSensibles.length === 0, c.variablesSensibles.join(','));
+    if (c.accesoDenegado) {
+      for (const [recurso, estado] of Object.entries(c.accesoDenegado)) {
+        ok(`sin acceso a ${recurso} con la identidad del renderizador`, estado === 401 || estado === 403, String(estado));
+      }
+    }
     console.log(`INFO salida a Internet desde el proceso: ${c.salidaInternet ? 'SÍ (opción S1: riesgo documentado)' : 'NO (opción S2)'}`);
   }
   console.log(fallas ? `${fallas} FALLAS` : 'todas las comprobaciones OK');

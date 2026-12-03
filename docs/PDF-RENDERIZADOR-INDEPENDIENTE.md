@@ -606,7 +606,7 @@ Pasos del borrado seguro (paso 16):
 7. **Log preexistente con el nombre de la raíz** (§7). **Resuelto en la fase 7.3** (§14.6).
 8. **Cuenta de ejecución del backend.** Es la de cómputo por defecto, compartida por 9 servicios (§14.5); se recomienda una dedicada. No bloquea el PDF si se confirma el ingreso `internal`.
 9. **17 pruebas MC1 que ya fallaban.** Siguen identificadas aparte (`docs/EXPORTADOR-PDF.md` §13); no ocultan regresiones, porque el diff de nombres sale idéntico.
-10. **Integración con producción.** Antes de desplegar hay que integrar 06ecd19 y b3d2927 (§14.1), sin conflictos.
+10. **Integración con producción.** **Resuelto en la candidata de la fase 8A** (§15.1): 06ecd19 y b3d2927 están integrados y validados.
 11. **Endpoints lentos del mapa.** `team/1144` y `summary/general-areas` tienen p95 de 2 a 6 s con o sin PDF (§14.3). Es una intervención aparte.
 
 
@@ -892,3 +892,262 @@ Ninguno toca el backend ni sus recursos de red.
 - `[DEV LOGIN]`, solo en desarrollo.
 
 Lo recomendable es registrar el `personId` en lugar del correo.
+
+
+---
+
+## 15. Fase 8A (2/3-dic-2026): versión candidata integrada y preparación del despliegue
+
+Todo es local: sin *push*, sin despliegues, sin recursos de Google Cloud y sin cambios en `main`. Las consultas a producción fueron solo de lectura.
+
+### 15.1 Integración
+
+| | Respaldo (sin tocar) | Candidata (worktree) | Commits integrados |
+|---|---|---|---|
+| Backend | `respaldo/pdf-renderizador-independiente-20261202-7d66964` y la rama original | `candidata/pdf-produccion-20261202` (`_integracion/candidata-backend-pdf`) | merge `--no-ff` de **06ecd19** sobre 7d66964 |
+| Frontend | `respaldo/exportador-pdf-20261201-6e69af2` y la rama original | `candidata/exportador-pdf-produccion-20261202` (`_integracion/candidata-frontend-pdf`) | merge `--no-ff` de **b3d2927** sobre 6e69af2 |
+
+**Producción verificada antes de integrar** (solo lectura, 3-dic):
+
+- backend `organigrama-backend-robusto-06ecd19` y frontend `organigrama-frontend-robusto-b3d2927`, al 100 %;
+- sin revisiones ni ramas remotas posteriores.
+
+**Por qué un merge y no un *cherry-pick*:**
+
+- El commit desplegado queda dentro de la candidata **con su mismo hash**: `merge-base --is-ancestor 06ecd19 HEAD` responde sí.
+- La integración queda trazable en un commit propio.
+
+**Dependencias entre commits:**
+
+- 06ecd19 depende solo de 4edf9e3, y b3d2927 solo de 3e17843; las ramas del PDF ya incluían ambos padres.
+- Ningún archivo en común con el PDF.
+- Forman una **unidad funcional**: el backend añade `via: 'school-majority'` y el frontend la rotula con la escuela de la requisición.
+
+**Equivalencia exacta** (`git patch-id` sobre los diffs):
+
+- candidata − rama PDF = 4edf9e3→06ecd19 (y 3e17843→b3d2927);
+- candidata − producción = los cambios del PDF;
+- no entra nada más.
+
+Los `node_modules` de las candidatas son *junctions* a los de los worktrees originales; las dependencias son idénticas. **Hay que retirarlas antes de borrar esos worktrees.**
+
+### 15.2 Validación de las vacantes como unidad
+
+| Prueba | Resultado |
+|---|---|
+| Backend: candidata contra producción (06ecd19), jest prueba por prueba | 1761 frente a 1625 pasan. Las mismas 17 fallas MC1. Las 66 pruebas de vacantes pasan en ambos. La única prueba de producción ausente es «`--format=pdf` se rechaza», que el PDF convierte a propósito en formato válido (c544bfe). |
+| Frontend: candidata contra b3d2927, vitest | 386 frente a 375; 0 fallas. Todas las pruebas de producción pasan en la candidata; 5 aparecen **ampliadas** con el campo `pdf` (6e69af2). |
+| Respuestas HTTP de las vacantes, base QA sintética (`organigrama_qa_pdf`): lista global y las 253 personas activas | 254/254 idénticas entre producción y candidata. Esa base no ejercita la mayoría: todas se ubican por `area`. |
+| Escenario de la corrección (base derivada `organigrama_qa_vacantes_8a`): escuela S repartida 3–1 entre dos líderes de Fábrica y escuela T empatada 2–2, cada una con una requisición Orbit | **Sin 06ecd19** (rama PDF anterior): S sin ubicar. **Producción:** S ubicada por mayoría en el líder (`school-majority`) y T sin ubicar. **Candidata:** idéntica a producción en las 254 rutas. |
+| Pila completa en el navegador: frontend + backend de producción frente a la candidata, misma base derivada | Panel «Resumen jerárquico» **idéntico**. Cabeza: «2 vacantes · 3 plazas», «Escuela Sintetica Repartida 3-1 · 1 vacante · 2 plazas» y «Sin ubicar · 1 vacante · 1 plaza». Líder: «1 vacante · 2 plazas · Ver en el mapa». |
+
+### 15.3 Diseño congelado
+
+- **El PDF real regenerado desde la candidata** (copia protegida) es idéntico a la referencia aprobada de la fase 7.2:
+  - mismo modelo de datos;
+  - mismo DOM maquetado en las 17 páginas, Fábrica e índice incluidos;
+  - 5 416 504 bytes;
+  - 52 enlaces internos y 52 destinos;
+  - las mismas 205 fotos JPEG;
+  - foto manual del Director enviada;
+  - 196 personas, igual en PDF, Excel y HTML (versión 4).
+- **Salida:** `datos-reales-pdf/salida/fase8a-candidata/`.
+
+### 15.4 Textos institucionales
+
+- Siguen siendo borradores (`aprobado: false`).
+- La aprobación es un **cambio localizado** en `src/org-chart/pdf-export/pdf-texts.config.ts`: reemplazar `texto` y poner `aprobado: true` en cada clave. No se toca el constructor ni el renderizador.
+- La prueba `pdf-texts.config.spec.ts` (nueva) comprueba lo siguiente:
+  - las diez secciones y el anexo tienen texto, aprobación y fuente;
+  - ninguno supera el límite del contrato ni contiene cifras;
+  - el modelo los copia tal cual.
+- Propuestas de la fase 7.3 y procedimiento: `docs/EXPORTADOR-PDF-TEXTOS.md`.
+
+### 15.5 Cancelación bajo carga (candidata)
+
+- **Suite del renderizador:** 50/50.
+- **Con 32 procesos de carga sostenidos:** `servidor.test.ts` y `cancelacion.test.ts` pasan 3 de 3 veces.
+- **Experimento con la misma carga sostenida:** el render completo tarda 5,4 s y el turno se libera en 0,1–1,1 s tras cancelar. Con el defecto, quedaba retenido hasta el render completo (§14.2).
+- El renderizador de la candidata es idéntico al de 7d66964.
+
+### 15.6 Infraestructura: procedimiento exacto (NO ejecutado; **[A]** = requiere autorización)
+
+**Configuración aprobada conceptualmente:**
+
+| Parámetro | Valor |
+|---|---|
+| CPU y memoria | 2 vCPU, 2 GiB |
+| Concurrencia | 1 |
+| Instancias | mín. 0, máx. 2 |
+| Tiempo límite | 120 s |
+| Identidad | Dedicada, sin roles |
+| Acceso | Sin acceso no autenticado; ingreso `internal` |
+
+**Restricción del usuario:** no se modifican la red compartida (`default`), el NAT `organigrama-egress` ni el conector `organigrama-connector`.
+
+**Etapa S1: validación inicial SOLO con datos sintéticos.** El renderizador no sale por ninguna VPC (salida por defecto de Cloud Run).
+
+```bash
+P=it-fab-contenido-edu-5; R=us-central1
+RSA=organigrama-pdf-renderer@$P.iam.gserviceaccount.com
+# [A] 1. Identidad del renderizador, sin roles
+gcloud iam service-accounts create organigrama-pdf-renderer --project=$P \
+  --display-name="Organigrama · renderizador PDF (sin roles)"
+# [A] 2. Solo quien despliega puede usarla (en la cuenta, nunca a nivel de proyecto)
+gcloud iam service-accounts add-iam-policy-binding $RSA --project=$P \
+  --member="serviceAccount:<cuenta de despliegue de Organigrama>" --role=roles/iam.serviceAccountUser
+# [A] 3. Imagen (Cloud Build) en el repositorio existente
+gcloud builds submit servicios/renderizador-pdf --project=$P \
+  --tag=$R-docker.pkg.dev/$P/cloud-run-source-deploy/organigrama-pdf-renderer:<sha>
+# [A] 4. Servicio privado (URL determinista: https://organigrama-pdf-renderer-550902908078.$R.run.app)
+URL=https://organigrama-pdf-renderer-550902908078.$R.run.app
+gcloud run deploy organigrama-pdf-renderer --project=$P --region=$R \
+  --image=$R-docker.pkg.dev/$P/cloud-run-source-deploy/organigrama-pdf-renderer:<sha> \
+  --service-account=$RSA --no-allow-unauthenticated --ingress=internal \
+  --cpu=2 --memory=2Gi --concurrency=1 --min-instances=0 --max-instances=2 \
+  --timeout=120 --cpu-boost --execution-environment=gen1 \
+  --set-env-vars=RENDER_AUTH_MODO=google,RENDER_AUTH_AUDIENCIA=$URL,RENDER_AUTH_INVOCADORES=<SA del backend>
+# [A] 5. Invocador: SOLO la identidad del backend (ver §15.7), sobre el servicio
+gcloud run services add-iam-policy-binding organigrama-pdf-renderer --project=$P --region=$R \
+  --member="serviceAccount:<SA del backend>" --role=roles/run.invoker
+# 6. Verificación con datos sintéticos (§15.9): externa, sonda en job y documento sintético
+```
+
+**Etapa S2: configuración objetivo, obligatoria antes de procesar datos reales.** Para no tocar la red compartida, usa una **VPC propia del renderizador**, sin NAT:
+
+```bash
+# [A] 7. Red dedicada sin NAT (no se modifica 'default' ni sus recursos)
+gcloud compute networks create organigrama-pdf-vpc --project=$P --subnet-mode=custom
+gcloud compute networks subnets create organigrama-pdf-renderer --project=$P --region=$R \
+  --network=organigrama-pdf-vpc --range=10.200.0.0/26 --enable-private-ip-google-access
+# [A] 8. Salida: denegar todo y permitir solo HTTPS hacia las API de Google (JWKS).
+#        Sin NAT no hay ruta a Internet; con Private Google Access, las API de Google sí.
+gcloud compute firewall-rules create organigrama-pdf-salida-denegada --project=$P \
+  --network=organigrama-pdf-vpc --direction=EGRESS --priority=1000 --action=DENY \
+  --rules=all --destination-ranges=0.0.0.0/0
+gcloud compute firewall-rules create organigrama-pdf-salida-google --project=$P \
+  --network=organigrama-pdf-vpc --direction=EGRESS --priority=900 --action=ALLOW \
+  --rules=tcp:443 --destination-ranges=<rangos de las API de Google: goog.json − cloud.json>
+# [A] 9. El renderizador sale por esa VPC (Direct VPC egress, todo el tráfico)
+gcloud run services update organigrama-pdf-renderer --project=$P --region=$R \
+  --network=organigrama-pdf-vpc --subnet=organigrama-pdf-renderer --vpc-egress=all-traffic
+# 10. Repetir la sonda en job con --vpc "--network=organigrama-pdf-vpc --subnet=organigrama-pdf-renderer --vpc-egress=all-traffic":
+#     salida a Internet = NO; JWKS = SÍ; recursos internos de 'default' = inalcanzables.
+```
+
+**Notas de S2:**
+
+- **Recursos internos.** La VPC nueva no tiene *peering* con `default`, así que desde el renderizador no se alcanza ningún recurso interno: Cloud SQL, VM, el conector.
+- **Ingreso.** No depende de la VPC de salida del renderizador: el ingreso `internal` sigue aceptando al backend, que sale por `default`.
+- **Costo:** red, subred y reglas sin costo fijo; sin NAT ni conector nuevos; tráfico mínimo (JWKS).
+- **Riesgo residual:** las API de Google siguen alcanzables. Exfiltrar exigiría credenciales ajenas, porque la cuenta no tiene roles. Si se quiere cerrar del todo, hay una alternativa a decidir: S2-B, sin salida alguna, con un modo de verificación que confíe en el frente IAM de Cloud Run. Requiere un cambio de código y su aprobación.
+
+**Reversión** (ninguna toca el backend ni la red compartida):
+
+| Qué | Cómo |
+|---|---|
+| Servicio | `gcloud run services delete organigrama-pdf-renderer` (el PDF responde 503) |
+| Etapa S2 | `gcloud run services update … --clear-network`, y borrar reglas, subred y VPC, en ese orden |
+| Cuentas | `gcloud iam service-accounts delete …` |
+| Invocación | `remove-iam-policy-binding` |
+
+### 15.7 Identidad del backend e invocación exclusiva
+
+**Hechos** (lectura del 2-dic; desde el 3-dic `gcloud` pide reautenticación interactiva, así que algunas lecturas quedan pendientes, marcadas con ⏳):
+
+- `organigrama-backend` corre como la cuenta de cómputo por defecto `550902908078-compute@…`, igual que **otros 8 servicios**: novex, producto, carga-lms y automatización GIF, con sus frontends.
+- **Roles de esa cuenta en el proyecto:**
+  - `run.developer`;
+  - **`iam.serviceAccountUser`** (actuar como **cualquier** cuenta del proyecto);
+  - `cloudsql.editor`;
+  - `artifactregistry.writer`;
+  - `logging.logWriter`.
+- **Salida por la VPC:** solo `organigrama-backend` (conector, `all-traffic`).
+
+**Evaluación:**
+
+1. **Quién puede emitir tokens de la cuenta compartida.**
+   - Cualquier carga que corra con ella: los 9 servicios, por el servidor de metadatos, y las compilaciones de Cloud Build que la usen.
+   - Cualquier principal con `iam.serviceAccountTokenCreator`, `iam.serviceAccountUser`, `owner` o `editor` sobre el proyecto o la cuenta (⏳ lista exacta).
+   - **IAM no distingue entre esos 9 servicios:** todos presentan la misma identidad.
+2. **El ingreso `internal` no basta.** Filtra el origen de red, no la identidad.
+   - Hoy ningún otro servicio sale por la VPC.
+   - Pero con `run.developer` cualquiera de los 9 puede **reconfigurarse** (o reconfigurar otro servicio) para salir por la VPC, y entonces llegaría como «interno» con un token válido.
+   - También llegaría cualquier VM de `default` (⏳ inventario de VM).
+3. **Una cuenta dedicada para el backend es necesaria, pero no suficiente por sí sola.**
+   - Con `iam.serviceAccountUser` **a nivel de proyecto**, la cuenta compartida puede desplegar un servicio **como la cuenta dedicada** y emitir sus tokens.
+   - Con `run.developer` puede intentar modificar los servicios de Organigrama; cada revisión nueva exige `actAs` sobre la cuenta del servicio.
+4. **Conclusión.** La exclusividad solo queda **garantizada** si se cumplen las tres condiciones:
+   - (a) el backend tiene una identidad dedicada y es el único invocador;
+   - (b) ninguna carga de trabajo conserva `iam.serviceAccountUser` a nivel de proyecto;
+   - (c) los servicios de Organigrama se despliegan con una cuenta de despliegue propia.
+   - Los administradores humanos del proyecto (`owner`) conservan siempre la capacidad: es inherente.
+
+**Propuesta** (no aplicada; cada paso **[A]**):
+
+| Paso | Qué | Efecto sobre lo existente |
+|---|---|---|
+| I-1 | `organigrama-backend-run@`, identidad de ejecución dedicada. Roles mínimos: `roles/cloudsql.client` (el backend usa el socket `/cloudsql/…`) y `roles/run.invoker` **solo** sobre el renderizador. Si alguna variable del servicio referencia Secret Manager (⏳), `secretmanager.secretAccessor` **solo** sobre esos secretos. Workspace, Drive y Gemini usan credenciales propias en variables, no la identidad de ejecución. | Ninguno, hasta el paso I-3 |
+| I-2 | `organigrama-deployer@`, cuenta de despliegue para `cloudbuild.production.yaml` (`gcloud builds submit --service-account`). Permisos: `run.developer` solo sobre los servicios de Organigrama, `artifactregistry.writer` sobre el repositorio, lectura del bucket privado de fotos manuales e `iam.serviceAccountUser` **solo** sobre `organigrama-backend-run@` y `organigrama-pdf-renderer@`. | El script oficial añade `--service-account` |
+| I-3 | Revisión del backend con `--service-account=organigrama-backend-run@…`, sin tráfico y con etiqueta. Validar en la etiqueta todo: mapa, vacantes, Planta, fotos, videos de Drive, Workspace, CV, Gemini, HTML, Excel y PDF. Luego mover el tráfico. | **Reversión al instante**: la revisión anterior sigue con la cuenta compartida |
+| I-4 | Renderizador con `RENDER_AUTH_INVOCADORES=organigrama-backend-run@…` y `run.invoker` solo para esa cuenta. | — |
+| P-1 | **A nivel de proyecto, con los responsables de los otros servicios:** quitar `iam.serviceAccountUser` de proyecto a la cuenta compartida y darle `iam.serviceAccountUser` **sobre sí misma**, para que sus despliegues sigan funcionando. Opcional: reemplazar su `run.developer` de proyecto por permisos por servicio. | Afecta a cómo despliegan los otros equipos; requiere coordinación |
+
+**Validación de la exclusividad** (con datos sintéticos, tras P-1):
+
+1. **Desde un job que corra con la cuenta compartida:**
+   - token de identidad para el renderizador → 403 (no es invocadora);
+   - `gcloud run deploy … --service-account=organigrama-backend-run@` → `PERMISSION_DENIED` (`actAs`);
+   - `gcloud iam service-accounts get-id-token`/`generateIdToken` de la cuenta dedicada → 403.
+2. **Desde fuera de la VPC:** cualquier llamada → 404/403 (ingreso `internal`).
+3. **Desde el backend etiquetado:** `GET /v1/estado` → 200, y la línea `render` del renderizador con `invocador=organigrama-backend-run@…`.
+
+**Sin el paso P-1**, la exclusividad **no puede garantizarse**. No se adopta automáticamente ninguna alternativa, como ingreso externo con IAM; cualquiera requiere aprobación.
+
+**Contexto del riesgo.** La misma cuenta compartida ya puede hoy modificar el propio backend de Organigrama, que tiene acceso a la base real. El renderizador no tiene datos ni credenciales. P-1 reduce un riesgo **previo** del proyecto, no solo el del PDF.
+
+### 15.8 Vulnerabilidades del backend (`npm audit --omit=dev`, candidata)
+
+| Paquete (instalado) | Gravedad | Corregido en | ¿Alcanzable hoy? | ¿Flujo PDF? |
+|---|---|---|---|---|
+| body-parser 2.2.2 (express 5.2.1) | alta: DoS con bytes tras un cuerpo comprimido; baja: límite inválido | ≥ 2.4.0 | **Sí:** Nest registra JSON y *urlencoded* globalmente, antes de la autenticación | No: `GET /export/pdf` sin cuerpo; mismo riesgo que cualquier ruta |
+| qs 6.15.1 | moderada (×4): DoS en `stringify`, límite de arreglos con `comma`, `isBuffer` | ≥ 6.16.1 | **Parcial:** `urlencoded` extendido usa `qs.parse`. Las de `stringify` y `comma` no se usan | No |
+| multer 2.1.1 (@nestjs/platform-express 11.1.19) | alta ×4, moderada, baja: DoS por nombres de campo | multer ≥ 2.5.0 / platform-express ≥ 11.1.28 | **No:** no hay rutas con `FileInterceptor`; multer solo actúa en esas rutas | No |
+| proxy-addr 2.0.7 | crítica: suplantación de IP con subredes de confianza IPv4 mapeadas | ≥ 2.0.8 | **No:** no se configura `trust proxy` | No |
+| cross-spawn 7.0.6 (typeorm → glob → foreground-child) | crítica: inyección de comandos **en Windows** con archivos .bat | ≥ 7.1.0 | **No:** ruta de la CLI de typeorm; producción es Linux | No |
+| ws 8.21.1 (@google/genai) | alta: DoS por respuestas *pong* | ≥ 8.23.0 | **No:** solo cliente hacia la API de Gemini; no hay servidor WebSocket | No |
+| typeorm 0.3.28 | moderada: inyección SQL en `orderBy` **MySQL/MariaDB**; inyección en `migration:generate` | ≥ 0.3.32 | **No:** PostgreSQL; la CLI de migraciones no está en producción | No |
+| brace-expansion 2.1.0, minimatch 9.0.9, glob 10.5.0 | alta y moderada: DoS por patrones | 2.1.7 / ≥ 11.0.8 / ≥ 13.0.7 | **No:** patrones fijos del código (carga de entidades) | No |
+| @nestjs/platform-express 11.1.19 | alta (por multer) | ≥ 11.1.28 | Ver multer | No |
+
+**Conclusión:**
+
+- **Ninguna es explotable en el flujo PDF nuevo.**
+  - La ruta es `GET` sin cuerpo.
+  - El backend envía el multipart con `fetch`/undici.
+  - El renderizador tiene **0** vulnerabilidades y no usa express, body-parser ni multer.
+- **No bloquean el PDF.** Todas existen hoy en producción con el mismo `package-lock.json`.
+- **Prioridad en una intervención aparte:**
+  - (1) body-parser y qs: actualización de parche de express/body-parser, alcanzables antes de la autenticación;
+  - (2) @nestjs/platform-express ≥ 11.1.28: no es alcanzable, pero el cambio es menor;
+  - (3) el resto, con la revisión normal de dependencias.
+
+### 15.9 Verificaciones obligatorias del renderizador desplegado
+
+Primero **solo con datos sintéticos**. Los datos reales no se habilitan hasta superar todas. Herramienta: `test/qa/pdf-export/verificar-renderizador-cloud-run.cjs`.
+
+| # | Verificación | Cómo | Criterio |
+|---|---|---|---|
+| 1 | Autenticación real entre servicios | Backend etiquetado (identidad dedicada) → `GET /v1/estado` | 200; log `invocador` = cuenta dedicada |
+| 2 | Restricciones IAM | `--externo --url`, sin token y con la identidad del operador | 403 en todo |
+| 3 | Ingreso `internal` | Desde fuera de la VPC (equipo del operador) | 404/403. Si el backend recibe 403/404, no se cambia a externo sin aprobación (§15.7) |
+| 4 | Rechazo de identidades no autorizadas | Job con la cuenta compartida que pide un token para el renderizador | 403 del frente IAM, o de la verificación propia si llegara |
+| 5 | Aislamiento respecto a otros servicios | Tras P-1: despliegue y emisión de tokens como la cuenta dedicada desde la cuenta compartida | `PERMISSION_DENIED` |
+| 6 | Servidor de metadatos | Sonda en job | La identidad es `organigrama-pdf-renderer@`; el documento no alcanza metadatos |
+| 7 | Salida de red | Sonda en job, en S1 y en S2 | S1: Internet sí (documentado). S2: Internet **no**, JWKS **sí** |
+| 8 | Recursos internos | Sonda en job en S2 | Sin alcance a `default`: conector, Cloud SQL privado, VM |
+| 9 | Sandbox en gen2 | Job gen2 con `PDF_CHROMIUM_NO_SANDBOX=false` | Si arranca, activar gen2 con sandbox (cambio aprobado aparte) |
+| 10 | Sin acceso a Cloud SQL, Secret Manager ni buckets | Sonda en job (`accesoDenegado`): solo lecturas con su propio token | 401/403 en las tres |
+| 11 | Rendimiento | Documento sintético (197 personas, fotos en alta resolución) desde el backend etiquetado | En frío < 20 s y en caliente < 15 s; memoria del renderizador < 1,5 GiB |
+| 12 | Cancelación | Cortar una solicitud a los 0–200 ms | `render_rechazado` `PDF_CANCELADO` y turno libre en < 1 s; la siguiente solicitud recibe 200 |
+| 13 | Logs | Cloud Logging de ambos servicios tras 1–12 | Sin nombres, correos ni URL de fotos |
