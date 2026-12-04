@@ -20,6 +20,7 @@ import { OrgChartVacancyService } from './org-chart-vacancy.service';
 import { OrgChartWorkforceEventsService } from '../workforce-events/org-chart-workforce-events.service';
 import { OrgChartCompetenciesService } from '../org-chart-competencies.service';
 import { CompetencyPeopleSearchService } from '../competency-people-search.service';
+import { OrgChartPersonLocationService } from '../locations/org-chart-person-location.service';
 import { OrgChartVideoService } from '../video/org-chart-video.service';
 import { OrgChartVideoStreamService } from '../video/org-chart-video-stream.service';
 import { OrgChartChangeTokenService } from '../org-chart-change-token.service';
@@ -92,6 +93,7 @@ describe('GET /api/org-chart/vacancies (HTTP)', () => {
         { provide: OrgChartWorkforceEventsService, useValue: unused },
         { provide: OrgChartCompetenciesService, useValue: unused },
         { provide: CompetencyPeopleSearchService, useValue: unused },
+        { provide: OrgChartPersonLocationService, useValue: unused },
         { provide: OrgChartVideoService, useValue: unused },
         { provide: OrgChartVideoStreamService, useValue: unused },
         { provide: OrgChartChangeTokenService, useValue: unused },
