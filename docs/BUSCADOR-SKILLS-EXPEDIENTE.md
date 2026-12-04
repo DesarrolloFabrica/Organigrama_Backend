@@ -1,4 +1,4 @@
-# Buscador de skills en el árbol — expediente (fases 1 a 5)
+# Buscador de skills en el árbol — expediente (fases 1 a 6)
 
 **Estado al 4-dic-2026:** respaldado en GitHub en ramas propias. Sin despliegue ni tráfico, sin fusionar y sin integrar con el PDF.
 
@@ -18,12 +18,15 @@ Ambos repositorios usan la rama `feat/localizar-persona-arbol-20261204`.
 | Backend | `0ff73f2` | Fase 1: endpoint de ubicaciones de una persona | `06ecd19` (producción) |
 | Backend | `9f03bb2` | Fase 2: búsqueda y autocompletado de skills en el árbol | `0ff73f2` |
 | Backend | `ab1a420` | Fase 5: este expediente (solo documentación) | `9f03bb2` |
-| Backend | commit siguiente a `ab1a420` | Restricción de integración con el PDF y riesgos de los archivos compartidos (solo documentación) | `ab1a420` |
+| Backend | `d2be7d9` | Restricción de integración con el PDF y riesgos de los archivos compartidos (solo documentación) | `ab1a420` |
+| Backend | commit siguiente a `d2be7d9` | Fase 6 en este expediente (solo documentación) | `d2be7d9` |
 | Frontend | `223fab2` | Fase 1: el buscador de personas revela la posición | `b3d2927` (producción) |
 | Frontend | `fc44665` | Fase 2: campo de skills, panel, marcas y contadores | `223fab2` |
 | Frontend | `3fa8e08` | Fase 5: tooltip en las etiquetas de skills truncadas | `fc44665` |
 | Frontend | `32960f9` | Fase 5: documentación | `3fa8e08` |
-| Frontend | commit siguiente a `32960f9` | Restricción de integración con el PDF (solo documentación) | `32960f9` |
+| Frontend | `73162ba` | Restricción de integración con el PDF (solo documentación) | `32960f9` |
+| Frontend | `b66cae6` | Fase 6: puente entre el explorador de competencias y el árbol | `73162ba` |
+| Frontend | commit siguiente a `b66cae6` | Fase 6: documentación | `b66cae6` |
 
 Verificación: `git log --oneline 06ecd19..origin/feat/localizar-persona-arbol-20261204` (backend) y `b3d2927..origin/feat/…` (frontend). Deben listar exactamente estos commits.
 
@@ -72,6 +75,21 @@ Auditoría de solo lectura del 4-dic-2026 sobre producción (FE `b3d2927`, BE `0
   - lista por coordinación, paginada de 50 en 50.
 - Detalle: `docs/BUSCADOR-SKILLS-ARBOL.md`.
 
+### Fase 6: puente con el explorador de competencias (solo frontend)
+
+Está en el frontend, `b66cae6`. No cambia el backend, las reglas ni los permisos: solo traduce criterios entre los dos motores.
+
+- **Explorador → árbol, la consulta.** «Ver en el árbol» en la consulta activa.
+  - Pasa dominio, especialidad y skills al filtro del árbol: claves `DOMINIO|ESPECIALIDAD|skill` del mismo contexto, o el filtro avanzado.
+  - Abre `/org` con las marcas y contadores.
+- **Explorador → árbol, una persona.** «Ubicar en el árbol» en cada tarjeta.
+  - Navega a `/org` con la petición `orgLocatePerson`.
+  - El localizador de la fase 1 la consume con el mismo flujo que el buscador de personas.
+- **Árbol → explorador.** «Abrir esta consulta en el explorador» en el panel.
+  - Solo aparece si la consulta cabe en un único contexto; si no, no se ofrece.
+- **Equivalencia.** Con un único contexto, el árbol y el explorador devuelven las mismas personas. Se verificó con datos reales en la fase 4 (24/24 consultas) y la E2E lo vuelve a comprobar.
+- **Universo.** Cada usuario conserva el suyo: la E2E con un coordinador compara `authorizedUniverseTotal` entre los dos motores.
+
 ## 4. Diseño aprobado
 
 El usuario aprobó en la fase 4 la cabecera actual con los dos buscadores. **No se rediseña:** se conservan dimensiones, colores, iconos, bordes y distribución.
@@ -115,7 +133,8 @@ El entorno QA usa frontend 5187, backend 3063 y PostgreSQL 5438, con los seeds `
 | Frontend: `npx vitest run` | 52 archivos, 411 pruebas en verde |
 | Frontend: `npx tsc -b` y `npx vite build` | Sin errores |
 | ESLint en los archivos de la fase 5 | Sin errores |
-| E2E `skills-arbol.spec.ts` | 23 en verde, incluida la nueva de tooltip, repetida 3 veces |
+| E2E `skills-arbol.spec.ts` | Fase 6: 27 en verde. Las 23 anteriores, incluida la de tooltip, y 4 del puente con el explorador. |
+| Frontend fase 6: `orgSkillExplorerBridge.spec.ts` | 15 pruebas de la traducción, de `replace` y de `orgLocatePerson`. El total de `vitest` es de 53 archivos y 426 pruebas. |
 | E2E `localizar-persona-arbol.spec.ts` (fase 1) | 14 en verde |
 
 Las E2E cubren:
@@ -226,6 +245,9 @@ Las hace el usuario en `http://localhost:5173`:
 - [ ] Tarjetas de vacantes de Orbit con filtros activos, sin chip de coincidencia.
 - [ ] Tooltip de las etiquetas largas.
 - [ ] Cabecera en la resolución habitual del usuario.
+- [ ] Fase 6, explorador → árbol: «Ver en el árbol» con una consulta real; el total del panel debe coincidir con el del explorador.
+- [ ] Fase 6: «Ubicar en el árbol» desde una tarjeta del explorador.
+- [ ] Fase 6, árbol → explorador: el enlace aparece con skills de una especialidad y desaparece al mezclar contextos.
 
 ## 10. Ejecución local
 
