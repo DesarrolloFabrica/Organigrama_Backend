@@ -18,6 +18,8 @@ import { OrgChartCompetenciesService } from './org-chart-competencies.service';
 
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
 
+import { OrgChartPersonLocationService } from './locations/org-chart-person-location.service';
+
 import { OrgChartVideoService } from './video/org-chart-video.service';
 
 import { OrgChartVideoTicketService } from './video/org-chart-video-ticket.service';
@@ -128,6 +130,8 @@ import { OrgChartDirectoryExportAuditService } from './org-chart-directory-expor
     OrgChartCompetenciesService,
 
     CompetencyPeopleSearchService,
+
+    OrgChartPersonLocationService,
 
     OrgChartVideoService,
 

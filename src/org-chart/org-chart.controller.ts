@@ -24,6 +24,8 @@ import { OrgChartVacancyService } from './vacancies/org-chart-vacancy.service';
 import { OrgChartWorkforceEventsService } from './workforce-events/org-chart-workforce-events.service';
 import { OrgChartCompetenciesService } from './org-chart-competencies.service';
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
+import { OrgChartPersonLocationService } from './locations/org-chart-person-location.service';
+import type { PersonLocationsResponseDto } from './dto/person-locations.response.dto';
 import { OrgChartVideoService } from './video/org-chart-video.service';
 import {
   OrgChartVideoStreamService,
@@ -69,6 +71,7 @@ export class OrgChartController {
     private readonly workforceEventsService: OrgChartWorkforceEventsService,
     private readonly competenciesService: OrgChartCompetenciesService,
     private readonly competencyPeopleSearchService: CompetencyPeopleSearchService,
+    private readonly personLocationService: OrgChartPersonLocationService,
     private readonly videoService: OrgChartVideoService,
     private readonly videoStreamService: OrgChartVideoStreamService,
     private readonly changeTokenService: OrgChartChangeTokenService,
@@ -266,6 +269,29 @@ export class OrgChartController {
   @Get('change-token')
   async getChangeToken(): Promise<OrgChartChangeTokenDto> {
     return this.changeTokenService.getChangeToken();
+  }
+
+  /**
+   * Posiciones de una persona en el árbol visual de la versión resuelta, con
+   * la ruta desde la raíz hasta cada una (para desplegar y encuadrar el mapa).
+   *
+   * Hereda el plan de lectura del interceptor (overlays, Planta y
+   * excepciones). Solo devuelve la identidad de cada nodo y su nombre: lo
+   * mismo que el árbol redactado ya muestra a cualquier sesión.
+   */
+  @Get('person/:personId/locations')
+  async getPersonLocations(
+    @Param('personId') personId: string,
+    @Req() req: Request,
+    @Query('versionId') versionId?: string,
+    @Query('versionCode') versionCode?: string,
+  ): Promise<PersonLocationsResponseDto> {
+    const resolvedVersionId = await this.resolveVersion(
+      req,
+      versionId,
+      versionCode,
+    );
+    return this.personLocationService.locatePerson(personId, resolvedVersionId);
   }
 
   /** Detalle de persona con visibilidad jerárquica. */
