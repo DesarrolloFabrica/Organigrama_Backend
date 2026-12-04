@@ -69,6 +69,21 @@ function renderizadorFalso() {
       res.writeHead(429, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ codigo: 'PDF_OCUPADO' }));
     }
+    // Fase 8D.3: respuestas del FRENTE de Cloud Run (text/html, sin el JSON del
+    // contrato) cuando no hay instancia disponible, frente a fallos del motor.
+    const frente = {
+      'frente-sin-instancia': [500, 'The request was aborted after waiting too long for an available instance.'],
+      'frente-tasa': [429, 'Rate exceeded.'],
+      'frente-500-generico': [500, '<html><title>500 Internal Server Error</title></html>'],
+    }[estado.modo];
+    if (frente) {
+      res.writeHead(frente[0], { 'content-type': 'text/html; charset=UTF-8' });
+      return res.end(frente[1]);
+    }
+    if (estado.modo === 'motor-500') {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ codigo: 'PDF_RENDER_FAILED', mensaje: 'no available instance' }));
+    }
     res.writeHead(500).end();
   });
   return new Promise((ok) => srv.listen(PUERTO_FALSO, '127.0.0.1', () => ok({ srv, estado })));
@@ -149,6 +164,10 @@ const saludRender = async () => (await fetch('http://127.0.0.1:3040/salud')).jso
     { nombre: 'renderizador que no responde (tiempo agotado)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}`, PDF_RENDER_TIMEOUT_MS: '5000' }, codigo: 'PDF_TIMEOUT', falso: 'colgar', unaLlamada: true },
     { nombre: 'respuesta que no es PDF', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_RENDER_INVALID_RESPONSE', falso: 'html', unaLlamada: true },
     { nombre: 'renderizador ocupado (429)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_BUSY', falso: 'ocupado', unaLlamada: true },
+    { nombre: 'frente de Cloud Run: 500 sin instancia disponible', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_BUSY', falso: 'frente-sin-instancia', unaLlamada: true },
+    { nombre: 'frente de Cloud Run: 429 Rate exceeded', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_BUSY', falso: 'frente-tasa', unaLlamada: true },
+    { nombre: '500 HTML genérico (no es saturación)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_RENDER_FAILED', falso: 'frente-500-generico', unaLlamada: true },
+    { nombre: '500 del motor con su JSON (no es saturación aunque mencione instancias)', env: { PDF_RENDER_URL: `http://127.0.0.1:${PUERTO_FALSO}` }, codigo: 'PDF_RENDER_FAILED', falso: 'motor-500', unaLlamada: true },
   ];
 
   for (const caso of CASOS) {
