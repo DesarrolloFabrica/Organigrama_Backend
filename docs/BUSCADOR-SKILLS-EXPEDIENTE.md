@@ -17,11 +17,13 @@ Ambos repositorios usan la rama `feat/localizar-persona-arbol-20261204`.
 |---|---|---|---|
 | Backend | `0ff73f2` | Fase 1: endpoint de ubicaciones de una persona | `06ecd19` (producción) |
 | Backend | `9f03bb2` | Fase 2: búsqueda y autocompletado de skills en el árbol | `0ff73f2` |
-| Backend | commit siguiente a `9f03bb2` | Fase 5: este expediente (solo documentación) | `9f03bb2` |
+| Backend | `ab1a420` | Fase 5: este expediente (solo documentación) | `9f03bb2` |
+| Backend | commit siguiente a `ab1a420` | Restricción de integración con el PDF y riesgos de los archivos compartidos (solo documentación) | `ab1a420` |
 | Frontend | `223fab2` | Fase 1: el buscador de personas revela la posición | `b3d2927` (producción) |
 | Frontend | `fc44665` | Fase 2: campo de skills, panel, marcas y contadores | `223fab2` |
 | Frontend | `3fa8e08` | Fase 5: tooltip en las etiquetas de skills truncadas | `fc44665` |
-| Frontend | commit siguiente a `3fa8e08` | Fase 5: documentación | `3fa8e08` |
+| Frontend | `32960f9` | Fase 5: documentación | `3fa8e08` |
+| Frontend | commit siguiente a `32960f9` | Restricción de integración con el PDF (solo documentación) | `32960f9` |
 
 Verificación: `git log --oneline 06ecd19..origin/feat/localizar-persona-arbol-20261204` (backend) y `b3d2927..origin/feat/…` (frontend). Deben listar exactamente estos commits.
 
@@ -250,7 +252,15 @@ Las hace el usuario en `http://localhost:5173`:
 
 ## 11. Integración posterior al despliegue del PDF
 
-**Estrategia preferida:** terminar primero el despliegue del PDF y después incorporar este buscador sobre la nueva versión productiva.
+**Restricción vigente (desde el 4-dic-2026).** Está registrada también en `docs/CONTINUIDAD-ORGANIGRAMA.md`.
+- El PDF se desarrolla en otra sesión y **se despliega primero**.
+- Los dos desarrollos parten de `06ecd19` / `b3d2927`.
+- Hasta entonces, el buscador avanza solo en local y en QA:
+  - sin integrar el PDF;
+  - sin tocar producción ni las ramas o worktrees del PDF;
+  - sin modificar `main`;
+  - con commits independientes respaldados en su rama.
+- Cuando el PDF esté desplegado, **el usuario entregará los SHA definitivos**. Desde ellos se crea la rama de integración.
 
 ### Antes de integrar
 
@@ -266,21 +276,19 @@ Las hace el usuario en `http://localhost:5173`:
 
 ### Pasos
 
-1. Crear ramas **nuevas** desde el SHA que sirva el 100 % en ese momento:
-   - si el PDF ya está activo, su SHA (hoy las candidatas son BE `b710a70` / FE `c5409a6`, por confirmar);
-   - si el PDF sigue pendiente, `06ecd19` / `b3d2927`, **sin** sus commits, para no activarlo por accidente.
+1. Crear ramas de integración **nuevas** desde los SHA definitivos que entregue el usuario. Antes, verifique en Cloud Run que son los que sirven el 100 %.
+   - Las candidatas actuales del PDF son BE `b710a70` / FE `c5409a6`, pero pueden cambiar antes del despliegue.
+   - No se usa como base ninguna candidata sin tráfico.
 2. Aplicar con `cherry-pick`, en este orden, solo los commits exclusivos de la §1:
 
    | Repositorio | Commits |
    |---|---|
-   | Backend | `0ff73f2`, `9f03bb2` y el de documentación |
-   | Frontend | `223fab2`, `fc44665`, `3fa8e08` y el de documentación |
+   | Backend | `git log --reverse --oneline 06ecd19..origin/feat/localizar-persona-arbol-20261204` |
+   | Frontend | `git log --reverse --oneline b3d2927..origin/feat/localizar-persona-arbol-20261204` |
 
-3. Resolver los archivos compartidos con el PDF:
-   - backend: `org-chart.controller.ts`, `org-chart.module.ts` y `org-chart-export.http.spec.ts`;
-   - frontend: `orgChartService.ts`.
+   Hoy son BE `0ff73f2`, `9f03bb2`, `ab1a420` y siguientes, y FE `223fab2`, `fc44665`, `3fa8e08`, `32960f9` y siguientes. Las fases nuevas añaden commits a esta lista.
 
-   Un `git merge-tree` en seco contra las candidatas del PDF no dio conflictos (fase 4), pero hay que repetirlo.
+3. Resolver los archivos compartidos con el PDF (tabla siguiente). Un `git merge-tree` en seco contra las candidatas no dio conflictos textuales, pero hay que repetirlo contra los SHA definitivos.
 4. Verificar que la rama contiene la revisión al 100 %:
 
    ```bash
@@ -289,6 +297,32 @@ Las hace el usuario en `http://localhost:5173`:
 
    Hágalo en el backend y en el frontend.
 5. Ejecutar todas las suites (§12).
+
+### Archivos compartidos y riesgos de integración
+
+Análisis del 4-dic-2026 sobre `06ecd19..b710a70` (PDF) frente a `06ecd19..` del buscador. El frontend compara `b3d2927..c5409a6`.
+
+| Archivo | PDF | Buscador | Riesgo |
+|---|---|---|---|
+| `src/org-chart/org-chart.controller.ts` | Endpoint `GET export/pdf`, que usa el `directoryExportService` existente | 2 *imports*, 2 parámetros en el constructor y 3 endpoints | **Bajo.** Zonas distintas. El PDF no añade dependencias al constructor. |
+| `src/org-chart/org-chart.module.ts` | Importa `OrgChartPdfExportModule` | 2 proveedores | **Bajo.** Bloques distintos (`imports` y `providers`). |
+| `src/org-chart/org-chart-export.http.spec.ts` | Doble del generador PDF, casos 503 y `ServiceUnavailableException` | 2 proveedores dobles | **Medio.** Sin conflicto textual, pero el módulo de prueba tiene que acabar con los proveedores de los dos lados. Confírmelo ejecutando la especificación. |
+| `docs/CONTINUIDAD-ORGANIGRAMA.md` | Estado del PDF en §1, fotos en §5 y su §11 al final | Esta sección, antes del §5 | **Bajo.** Zonas separadas a propósito. Si aparece un conflicto, conserve los dos textos. |
+| FE `services/orgChartService.ts` | Formato `pdf` en las descargas y mensajes de los 503 | `OrgChartHttpError` en `getJson` y 3 llamadas nuevas | **Bajo.** `OrgChartHttpError` hereda de `Error` con el mismo mensaje. La descarga del PDF usa su propio `fetch` (`requestOrgChartExport`), no `getJson`; verificado sobre `c5409a6`. |
+
+**Riesgos que no son textuales:**
+- **Inyección de dependencias.** `OrgChartDirectoryExportService` recibe `OrgChartPdfExportService` en el PDF.
+  - Las especificaciones HTTP del buscador (`competency-tree-search.http.spec.ts` y `locations/org-chart-person-location.http.spec.ts`) sustituyen ese servicio por un doble, así que no deberían romperse.
+  - Las del PDF que montan el controlador (`org-chart-export.http.spec.ts` y `vacancies/org-chart-vacancies.http.spec.ts`) ya reciben los proveedores del buscador en esta rama.
+  - Hay que confirmarlo con `npx jest src/org-chart` en la rama integrada.
+- **Fotografías.** El PDF añade la foto manual 1144 al inventario (7 fotos). Una integración que parta de una base sin ese commit perdería la foto. Por eso se parte siempre del SHA desplegado.
+- **Migración 041 y permiso `ORG_DIRECTORY_EXPORT_PDF`.** Son del PDF. El buscador no añade migraciones ni permisos.
+- **Recursos de producción.** Los dos desarrollos leen Cloud SQL (máximo 25 conexiones).
+  - El buscador cachea los perfiles 15 s y no abre conexiones nuevas: usa el pool del backend.
+  - Tras integrar, hay que vigilar la latencia del backend con el PDF activo.
+- **Interfaz.** El PDF añade un tercer botón en la barra «Directorio activo» y el buscador añade el campo de skills a la cabecera.
+  - No comparten componentes.
+  - Hay que revisar visualmente las dos barras juntas a 1920, 1280, 1024 y 768 px.
 
 ### Despliegue
 
