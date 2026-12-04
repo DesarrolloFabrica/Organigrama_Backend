@@ -26,6 +26,11 @@ import { OrgChartCompetenciesService } from './org-chart-competencies.service';
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
 import { OrgChartPersonLocationService } from './locations/org-chart-person-location.service';
 import type { PersonLocationsResponseDto } from './dto/person-locations.response.dto';
+import { CompetencyTreeSearchService } from './competency-tree/competency-tree-search.service';
+import type {
+  CompetencyTreeSearchResponseDto,
+  CompetencyTreeSkillCatalogResponseDto,
+} from './dto/competency-tree-search.response.dto';
 import { OrgChartVideoService } from './video/org-chart-video.service';
 import {
   OrgChartVideoStreamService,
@@ -72,6 +77,7 @@ export class OrgChartController {
     private readonly competenciesService: OrgChartCompetenciesService,
     private readonly competencyPeopleSearchService: CompetencyPeopleSearchService,
     private readonly personLocationService: OrgChartPersonLocationService,
+    private readonly competencyTreeSearchService: CompetencyTreeSearchService,
     private readonly videoService: OrgChartVideoService,
     private readonly videoStreamService: OrgChartVideoStreamService,
     private readonly changeTokenService: OrgChartChangeTokenService,
@@ -171,6 +177,63 @@ export class OrgChartController {
       viewer,
       resolvedVersionId,
       { domain, specialty, skills, page, pageSize },
+    );
+  }
+
+  /**
+   * Skills en el árbol (fase 2 del buscador de skills): coincidencias AND,
+   * marcas mínimas por nodo, conteos por rama y coordinación y una página de
+   * la lista. Mismo universo autorizado y matching que el explorador.
+   */
+  @Get('competency-tree-search')
+  async searchCompetencyTree(
+    @Req() req: Request,
+    @Query('skills') skills?: string | string[],
+    @Query('domain') domain?: string,
+    @Query('specialty') specialty?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('versionId') versionId?: string,
+    @Query('versionCode') versionCode?: string,
+  ): Promise<CompetencyTreeSearchResponseDto> {
+    const viewer = buildOrgViewerContext(req);
+    const resolvedVersionId = await this.resolveVersion(
+      req,
+      versionId,
+      versionCode,
+    );
+    return this.competencyTreeSearchService.search(viewer, resolvedVersionId, {
+      skills,
+      domain,
+      specialty,
+      q,
+      page,
+      pageSize,
+    });
+  }
+
+  /** Autocompletado de skills de todas las especialidades autorizadas. */
+  @Get('competency-tree-skills')
+  async searchCompetencyTreeSkills(
+    @Req() req: Request,
+    @Query('q') q?: string,
+    @Query('domain') domain?: string,
+    @Query('specialty') specialty?: string,
+    @Query('limit') limit?: string,
+    @Query('versionId') versionId?: string,
+    @Query('versionCode') versionCode?: string,
+  ): Promise<CompetencyTreeSkillCatalogResponseDto> {
+    const viewer = buildOrgViewerContext(req);
+    const resolvedVersionId = await this.resolveVersion(
+      req,
+      versionId,
+      versionCode,
+    );
+    return this.competencyTreeSearchService.skillCatalog(
+      viewer,
+      resolvedVersionId,
+      { q, domain, specialty, limit },
     );
   }
 

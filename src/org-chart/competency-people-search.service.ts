@@ -37,7 +37,12 @@ type StoredProfileRow = {
   payload_json: unknown;
 };
 
-type SearchableProfile = {
+/**
+ * Perfil MC1 publicado y válido dentro del universo autorizado `U0`.
+ * Exportado para que la búsqueda de skills en el árbol reutilice este mismo
+ * motor (no hay un segundo motor de competencias).
+ */
+export type SearchableProfile = {
   personId: string;
   displayName: string;
   eduEmail: string | null;
@@ -45,8 +50,9 @@ type SearchableProfile = {
   presentation: Mc1PersonCompetenciesPresentationDto;
 };
 
-type PresentationField = Mc1PersonCompetenciesPresentationDto['fields'][number];
-type PresentationSpecialty = PresentationField['specialties'][number];
+export type PresentationField =
+  Mc1PersonCompetenciesPresentationDto['fields'][number];
+export type PresentationSpecialty = PresentationField['specialties'][number];
 
 const FIELD_BY_CODE = new Map(
   PROFESSIONAL_FIELDS.map((field) => [field.code, field] as const),
@@ -74,18 +80,7 @@ export class CompetencyPeopleSearchService {
     versionId: string,
     input: SearchInput,
   ): Promise<CompetencyPeopleSearchResponseDto> {
-    // Security boundary: determine the full-profile universe before reading MC1.
-    const hasGlobalAccess = viewerHasGlobalReadAccess(viewer);
-    const allowedIds = hasGlobalAccess
-      ? []
-      : await this.getAllowedPersonIds(viewer, versionId);
-
-    const rows = await this.readAuthorizedProfiles(
-      allowedIds,
-      hasGlobalAccess,
-      versionId,
-    );
-    const profiles = this.toSearchableProfiles(rows);
+    const profiles = await this.loadAuthorizedProfiles(viewer, versionId);
     const { query, warnings } = this.canonicalizeQuery(input, profiles);
     const selectedCriteria = this.describeQuery(query, profiles);
     const page = this.toPositiveInteger(input.page, 1);
@@ -156,6 +151,29 @@ export class CompetencyPeopleSearchService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * Universo autorizado `U0(v,o)`: perfiles MC1 publicados, válidos y de
+   * personas activas, restringidos a la ficha completa visible del viewer.
+   * Frontera de seguridad: nada se calcula antes de construir este conjunto.
+   */
+  async loadAuthorizedProfiles(
+    viewer: OrgViewerContext,
+    versionId: string,
+  ): Promise<SearchableProfile[]> {
+    // Security boundary: determine the full-profile universe before reading MC1.
+    const hasGlobalAccess = viewerHasGlobalReadAccess(viewer);
+    const allowedIds = hasGlobalAccess
+      ? []
+      : await this.getAllowedPersonIds(viewer, versionId);
+
+    const rows = await this.readAuthorizedProfiles(
+      allowedIds,
+      hasGlobalAccess,
+      versionId,
+    );
+    return this.toSearchableProfiles(rows);
   }
 
   private async getAllowedPersonIds(
@@ -303,7 +321,7 @@ export class CompetencyPeopleSearchService {
     };
   }
 
-  private contextualSkillCodes(
+  contextualSkillCodes(
     profiles: SearchableProfile[],
     domainCode: string,
     specialtyCode: string,
@@ -434,7 +452,7 @@ export class CompetencyPeopleSearchService {
     );
   }
 
-  private findMatchingFields(
+  findMatchingFields(
     profile: SearchableProfile,
     query: CompetencyPeopleSearchQueryDto,
   ): PresentationField[] {
@@ -514,20 +532,20 @@ export class CompetencyPeopleSearchService {
     return this.spanishCollator.compare(left.personId, right.personId);
   }
 
-  private usableFields(profile: SearchableProfile): PresentationField[] {
+  usableFields(profile: SearchableProfile): PresentationField[] {
     return profile.presentation.fields.filter((field) =>
       FIELD_BY_CODE.has(field.code),
     );
   }
 
-  private usableSpecialties(field: PresentationField): PresentationSpecialty[] {
+  usableSpecialties(field: PresentationField): PresentationSpecialty[] {
     return field.specialties.filter((specialty) => {
       const catalogEntry = SPECIALTY_BY_CODE.get(specialty.code);
       return catalogEntry?.parentField === field.code;
     });
   }
 
-  private skillsForSpecialty(
+  skillsForSpecialty(
     field: PresentationField,
     specialtyCode: string,
   ): Map<string, string[]> | null {
@@ -560,7 +578,7 @@ export class CompetencyPeopleSearchService {
       });
   }
 
-  private pickStableLabel(labels: string[], fallback: string): string {
+  pickStableLabel(labels: string[], fallback: string): string {
     const counts = new Map<string, number>();
     for (const raw of labels) {
       const label = String(raw ?? '').trim();
