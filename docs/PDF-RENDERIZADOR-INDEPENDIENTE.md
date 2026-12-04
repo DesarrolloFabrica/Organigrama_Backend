@@ -1206,7 +1206,7 @@ Trabajo solo en local y QA. Sin despliegues, sin *push* y sin cambios en Google 
 
 ### 16.4 Fotografía del Director
 
-- **Hoy:** `1144.webp` (240×240 px, 6 KB) solo está en la carpeta protegida local (`datos-reales-pdf/fotos-manuales-fase6`). El inventario versionado tiene 6 fotos y no la incluye.
+- **Estado (4-dic-2026, fase 8E.2):** `1144.webp` (240×240 px, 6266 bytes, idéntica a `/img/Iron.webp` del frontend de producción) está en el bucket privado (generación `1796399617799830`) y en el inventario versionado, que pasa a 7 fotos. Se aceptó la resolución de 240 px para esta versión.
 - **Procedimiento definitivo** (`docs/FOTOS-MANUALES.md` §7, **[A]**):
   1. Conseguir el original autorizado. Se recomienda uno mayor que 240 px: el retrato de la Dirección se imprime a unos 60 mm.
   2. Subirlo al bucket privado `it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1144.webp`, con `cache-control: private, no-store`.

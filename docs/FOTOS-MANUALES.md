@@ -90,7 +90,7 @@ Si cualquier paso falla, el build se detiene y no se publica imagen ni revisión
 
 ## 6. Validación tras crear la revisión (antes de mover tráfico)
 
-1. El log de arranque de la revisión nueva dice `Fotos locales indexadas: 6 … [1080, 1118, 1129, 1141, 1154, 601]`.
+1. El log de arranque de la revisión nueva dice `Fotos locales indexadas: 7 … [1080, 1118, 1129, 1141, 1144, 1154, 601]`.
 2. Sondas sin sesión sobre la URL del tag:
    - `/api/health` → 200;
    - `/api/org-chart/photos/601` → **401**;
@@ -108,7 +108,7 @@ Si cualquier paso falla, el build se detiene y no se publica imagen ni revisión
    `gcloud storage objects describe gs://…/profile-photos/<id>.webp --format="value(generation)"`
 4. Calcular el SHA256 con `Get-FileHash <id>.webp -Algorithm SHA256`.
 5. Editar el inventario: añadir o modificar la entrada con `object` en la forma `…#<generación>`. Para eliminar, quitar la entrada.
-6. Ejecutar `npm run test:release-assets`; la prueba que fija los 6 ids también debe actualizarse.
+6. Ejecutar `npm run test:release-assets`; la prueba que fija los ids (hoy 7) también debe actualizarse.
 7. Hacer commit, publicar la rama y desplegar con el procedimiento (§4).
 
 Notas:
@@ -116,7 +116,7 @@ Notas:
 - **Prioridad de fuentes** (sin cambios):
   - `resolvePhotoUrl` decide en este orden: disco local → URL directa de *upload* → Google persistida o Workspace.
   - El proxy elige los bytes por prioridad de proveedor: upload (5) → Google (10) → local (15).
-  - Por eso, a una persona con foto manual *y* foto de Google persistida le saldría la de Google. Hoy ninguna de las seis está en ese caso.
+  - Por eso, a una persona con foto manual *y* foto de Google persistida le saldría la de Google. Hoy ninguna de las seis originales está en ese caso; el Director (1144) tiene la fuente `upload` con la misma imagen (`/img/Iron.webp`).
 
 ## 8. Recuperación ante incidentes
 

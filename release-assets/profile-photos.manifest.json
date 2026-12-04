@@ -41,6 +41,12 @@
       "file": "1154.webp",
       "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1154.webp#1796151786137873",
       "sha256": "835a8fa85b5293664264b38c6255466bec34808054902502f68067dd287065d7"
+    },
+    {
+      "personId": "1144",
+      "file": "1144.webp",
+      "object": "gs://it-fab-contenido-edu-5-organigrama-release-assets/profile-photos/1144.webp#1796399617799830",
+      "sha256": "08258166b5ac6b26c7e911340d4cd9872890c8906998f8214b9ddeedca9cc3ef"
     }
   ]
 }

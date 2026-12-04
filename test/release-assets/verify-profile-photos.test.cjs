@@ -47,11 +47,11 @@ function run(args) {
   return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
 }
 
-test('el inventario versionado es válido y tiene las 6 fotografías esperadas', () => {
+test('el inventario versionado es válido y tiene las 7 fotografías esperadas', () => {
   const { photos } = verifier.loadManifest();
   assert.deepEqual(
     photos.map((p) => p.personId).sort(),
-    ['1080', '1118', '1129', '1141', '1154', '601'],
+    ['1080', '1118', '1129', '1141', '1144', '1154', '601'],
   );
   for (const p of photos) {
     assert.deepEqual(Object.keys(p).sort(), ['file', 'object', 'personId', 'sha256']);

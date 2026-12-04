@@ -125,7 +125,7 @@ Ramas anteriores conservadas en GitHub, sin cambios:
   3. Validar:
      - estado `Ready`;
      - configuración idéntica a la revisión anterior;
-     - log `Fotos locales indexadas: 6`;
+     - log `Fotos locales indexadas: 7`;
      - sondas sin sesión: salud 200, foto 401, exportadores 401, `dev-login` 404;
      - logs.
   4. `update-traffic` al 100 %.

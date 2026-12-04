@@ -12,7 +12,7 @@ El backend de producción se construye y despliega **solo** así:
 - **Qué hace:** ejecuta `cloudbuild.production.yaml`, que descarga las fotografías manuales del bucket privado, las verifica por SHA256, construye la imagen, comprueba el contenedor final y crea una revisión **sin tráfico**.
 - **Construcción sin fotos:** `gcloud run deploy --source` o un `docker build` sin las fotos **fallan**.
 - **Antes de mover tráfico:**
-  - el log de arranque dice `Fotos locales indexadas: 6`;
+  - el log de arranque dice `Fotos locales indexadas: 7`;
   - sin sesión, `/api/org-chart/photos/601` responde 401.
 - Detalle: [FOTOS-MANUALES.md](FOTOS-MANUALES.md).
 
