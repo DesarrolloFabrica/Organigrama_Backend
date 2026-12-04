@@ -19,6 +19,7 @@ import { OrgChartCompetenciesService } from './org-chart-competencies.service';
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
 
 import { OrgChartPersonLocationService } from './locations/org-chart-person-location.service';
+import { CompetencyTreeSearchService } from './competency-tree/competency-tree-search.service';
 
 import { OrgChartVideoService } from './video/org-chart-video.service';
 
@@ -132,6 +133,7 @@ import { OrgChartDirectoryExportAuditService } from './org-chart-directory-expor
     CompetencyPeopleSearchService,
 
     OrgChartPersonLocationService,
+    CompetencyTreeSearchService,
 
     OrgChartVideoService,
 

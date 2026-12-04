@@ -39,6 +39,7 @@ import { OrgChartWorkforceEventsService } from './workforce-events/org-chart-wor
 import { OrgChartCompetenciesService } from './org-chart-competencies.service';
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
 import { OrgChartPersonLocationService } from './locations/org-chart-person-location.service';
+import { CompetencyTreeSearchService } from './competency-tree/competency-tree-search.service';
 import { OrgChartVideoService } from './video/org-chart-video.service';
 import { OrgChartVideoStreamService } from './video/org-chart-video-stream.service';
 import { OrgChartChangeTokenService } from './org-chart-change-token.service';
@@ -214,6 +215,7 @@ describe('Exportadores del organigrama: permisos por formato (HTTP)', () => {
         { provide: OrgChartCompetenciesService, useValue: unused },
         { provide: CompetencyPeopleSearchService, useValue: unused },
         { provide: OrgChartPersonLocationService, useValue: unused },
+        { provide: CompetencyTreeSearchService, useValue: unused },
         { provide: OrgChartVideoService, useValue: unused },
         { provide: OrgChartVideoStreamService, useValue: unused },
         { provide: OrgChartChangeTokenService, useValue: unused },

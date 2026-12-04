@@ -42,6 +42,12 @@ type LocationIndex = {
 
 type CacheEntry = { value: Promise<LocationIndex>; expiresAt: number };
 
+/** Resultado por persona de `locatePeople`. */
+export type PersonLocationBatchEntry = {
+  locations: PersonLocationDto[];
+  truncated: boolean;
+};
+
 /** Igual que las demás cachés de respuesta del mapa: corta y por plan. */
 const LOCATION_INDEX_TTL_MS = 60 * 1000;
 const PERSON_ID_PATTERN = /^\d{1,18}$/;
@@ -102,6 +108,33 @@ export class OrgChartPersonLocationService {
       truncated,
       locations: paths.map((path) => this.toLocationDto(path, index)),
     };
+  }
+
+  /**
+   * Ubicaciones de varias personas con UNA sola lectura del índice del plan
+   * (fase 2: coincidencias de skills). No consulta la base por persona: quien
+   * no aparece en el árbol del plan queda con `locations: []`.
+   */
+  async locatePeople(
+    personIds: Iterable<string>,
+    versionId: string,
+  ): Promise<Map<string, PersonLocationBatchEntry>> {
+    const index = await this.getIndex(versionId);
+    const result = new Map<string, PersonLocationBatchEntry>();
+    for (const raw of personIds) {
+      const id = String(raw ?? '').trim();
+      if (!PERSON_ID_PATTERN.test(id) || result.has(id)) continue;
+      if (!index.graph.keysByPerson.has(id)) {
+        result.set(id, { locations: [], truncated: false });
+        continue;
+      }
+      const { paths, truncated } = enumeratePersonLocations(index.graph, id);
+      result.set(id, {
+        truncated,
+        locations: paths.map((path) => this.toLocationDto(path, index)),
+      });
+    }
+    return result;
   }
 
   /** Vacía la caché (p. ej. tras editar la estructura). */

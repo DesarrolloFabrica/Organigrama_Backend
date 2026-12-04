@@ -1,0 +1,532 @@
+/**
+ * Búsqueda de skills en el árbol con el motor REAL del explorador
+ * (`CompetencyPeopleSearchService`) sobre filas sintéticas, y el índice de
+ * ubicaciones de la fase 1 como doble.
+ */
+import type { DataSource } from 'typeorm';
+import type { Mc1PersonCompetenciesPresentationDto } from '../../mc-pipeline/person-profile/mc1-person-profile.types';
+import { CompetencyPeopleSearchService } from '../competency-people-search.service';
+import type { PersonLocationDto } from '../dto/person-locations.response.dto';
+import type { OrgChartPersonLocationService } from '../locations/org-chart-person-location.service';
+import type { OrgChartVisibilityService } from '../org-chart-visibility.service';
+import type { OrgViewerContext } from '../org-viewer-context';
+import type { PhotoUrlBuilder } from '../photos/photo-url.builder';
+import { CompetencyTreeSearchService } from './competency-tree-search.service';
+
+type Field = Mc1PersonCompetenciesPresentationDto['fields'][number];
+
+const SE = 'SOFTWARE_ENGINEERING';
+const FE = 'FRONTEND_ENGINEERING';
+const BE = 'BACKEND_ENGINEERING';
+const DA = 'DATA_ANALYTICS';
+const BI = 'BUSINESS_INTELLIGENCE';
+const PPM = 'PROJECT_PROGRAM_MGMT';
+const PM = 'PROJECT_MANAGEMENT';
+
+const key = (d: string, s: string, k: string) => `${d}|${s}|${k}`;
+const REACT = key(SE, FE, 'react');
+const TS = key(SE, FE, 'typescript');
+const NEST = key(SE, BE, 'nestjs');
+const TABLEROS = key(DA, BI, 'tableros_qa');
+const DOC_FE = key(SE, FE, 'documentacion_tecnica_qa');
+const DOC_PM = key(PPM, PM, 'documentacion_tecnica_qa');
+
+const admin: OrgViewerContext = {
+  personId: '900',
+  eduEmail: 'admin.sintetico@example.test',
+  permissions: ['ORG_READ_ALL'],
+};
+const leader: OrgViewerContext = {
+  personId: '10',
+  eduEmail: 'lider.sintetico@example.test',
+  permissions: [],
+};
+
+function field(
+  code: string,
+  specialties: Record<string, Array<[string, string]>>,
+  role: 'PRIMARY' | 'SECONDARY' = 'PRIMARY',
+): Field {
+  return {
+    code,
+    label: code,
+    role,
+    specialties: Object.entries(specialties).map(([sc, skills]) => ({
+      code: sc,
+      label: sc,
+      skills: skills.map(([c, name]) => ({ code: c, name })),
+    })),
+    tools: [],
+    competencyMap: { dimensions: [] },
+    evidenceVolume: 'MEDIUM',
+  };
+}
+
+function row(personId: string, name: string, fields: Field[]) {
+  return {
+    person_id: personId,
+    display_name: name,
+    edu_email: `p${personId}@example.test`,
+    job_title: 'Profesional',
+    payload_json: {
+      status: 'AVAILABLE',
+      source: 'CLOUD_PRESENTATION_STORE',
+      fields,
+    },
+  };
+}
+
+/** Ubicación sintética bajo la raíz 1 → coordinación → persona. */
+function loc(
+  personId: string,
+  relationId: string,
+  head: [string, string, string] | null,
+): PersonLocationDto {
+  const path: PersonLocationDto['path'] = [
+    { personId: '1', relationId: null, name: 'Raíz' },
+  ];
+  if (head)
+    path.push({ personId: head[0], relationId: head[1], name: head[2] });
+  path.push({ personId, relationId, name: `P${personId}` });
+  return {
+    nodeKey: `${personId}::${relationId}`,
+    relationId,
+    parentPersonId: path[path.length - 2].personId,
+    depth: path.length - 1,
+    path,
+    coordination: head
+      ? { kind: 'coordination', areaName: head[2], headPersonId: head[0] }
+      : null,
+  };
+}
+
+const FAB: [string, string, string] = ['3', '30', 'FÁBRICA'];
+const B2B: [string, string, string] = ['4', '40', 'B2B'];
+
+const ROWS = [
+  // Una skill.
+  row('11', 'Ana Frontend', [field(SE, { [FE]: [['react', 'React']] })]),
+  // Varias skills del mismo contexto.
+  row('12', 'Bruno Full', [
+    field(SE, {
+      [FE]: [
+        ['react', 'React'],
+        ['typescript', 'TypeScript'],
+      ],
+      [BE]: [['nestjs', 'NestJS']],
+    }),
+  ]),
+  // Misma skill, otra coordinación; además otro dominio.
+  row('13', 'Ángela Datos', [
+    field(SE, { [FE]: [['react', 'React']] }, 'SECONDARY'),
+    field(DA, { [BI]: [['tableros_qa', 'Tableros QA']] }),
+  ]),
+  // Mismo nombre de skill en dos especialidades distintas.
+  row('14', 'Carla Docs', [
+    field(SE, {
+      [FE]: [['documentacion_tecnica_qa', 'Documentación técnica QA']],
+    }),
+  ]),
+  row('15', 'Diego Gestión', [
+    field(PPM, {
+      [PM]: [['documentacion_tecnica_qa', 'Documentación técnica QA']],
+    }),
+  ]),
+  // Varias posiciones y una persona sin posición vigente.
+  row('16', 'Elena Dos Posiciones', [
+    field(SE, { [FE]: [['react', 'React']] }),
+  ]),
+  row('17', 'Fabio Sin Posición', [field(SE, { [FE]: [['react', 'React']] })]),
+];
+
+const LOCATIONS: Record<string, PersonLocationDto[]> = {
+  '11': [loc('11', '111', FAB)],
+  '12': [loc('12', '112', FAB)],
+  '13': [loc('13', '113', B2B)],
+  '14': [loc('14', '114', FAB)],
+  '15': [loc('15', '115', B2B)],
+  '16': [loc('16', '116', FAB), loc('16', '117', B2B)],
+  '17': [],
+};
+
+describe('CompetencyTreeSearchService', () => {
+  let dataSource: { query: jest.Mock };
+  let visibility: { getVisibleDescendantIds: jest.Mock };
+  let locatePeople: jest.Mock;
+  let engine: CompetencyPeopleSearchService;
+  let service: CompetencyTreeSearchService;
+  let rows: unknown[];
+
+  beforeEach(() => {
+    rows = ROWS;
+    dataSource = {
+      query: jest.fn((_sql: string, params: [string[], boolean, string]) => {
+        // Igual que la consulta real: sin acceso global, solo los permitidos.
+        const [allowed, global] = params;
+        return Promise.resolve(
+          global
+            ? rows
+            : rows.filter((r) =>
+                allowed.includes((r as { person_id: string }).person_id),
+              ),
+        );
+      }),
+    };
+    visibility = {
+      getVisibleDescendantIds: jest
+        .fn()
+        .mockResolvedValue(new Set(['11', '13'])),
+    };
+    engine = new CompetencyPeopleSearchService(
+      dataSource as unknown as DataSource,
+      visibility as unknown as OrgChartVisibilityService,
+      { buildPhotoUrl: () => null } as unknown as PhotoUrlBuilder,
+    );
+    locatePeople = jest.fn((ids: Iterable<string>) =>
+      Promise.resolve(
+        new Map(
+          [...ids].map((id) => [
+            id,
+            { locations: LOCATIONS[id] ?? [], truncated: false },
+          ]),
+        ),
+      ),
+    );
+    service = new CompetencyTreeSearchService(engine, {
+      locatePeople,
+    } as unknown as OrgChartPersonLocationService);
+  });
+
+  const anyLabel: unknown = expect.any(String);
+  const ids = (people: Array<{ personId: string }>) =>
+    people.map((p) => p.personId).sort();
+
+  it('1 · busca una skill directamente, sin elegir dominio', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    expect(res.active).toBe(true);
+    expect(res.query.domainCode).toBeNull();
+    expect(res.selectedCriteria.skills).toEqual([
+      {
+        key: REACT,
+        domain: { code: SE, label: anyLabel },
+        specialty: { code: FE, label: anyLabel },
+        skill: { code: 'react', label: 'React' },
+      },
+    ]);
+    expect(ids(res.people)).toEqual(['11', '12', '13', '16', '17']);
+    expect(res.total).toBe(5);
+  });
+
+  it('4 · AND en el mismo contexto = mismo resultado que el explorador', async () => {
+    const tree = await service.search(admin, 'v1', { skills: [REACT, TS] });
+    const explorer = await engine.search(admin, 'v1', {
+      domain: SE,
+      specialty: FE,
+      skills: 'react,typescript',
+    });
+    expect(ids(tree.people)).toEqual(['12']);
+    expect(ids(tree.people)).toEqual(ids(explorer.people));
+  });
+
+  it('21 · para cualquier consulta de un solo contexto coincide con el explorador', async () => {
+    const cases: Array<[string, string, string[]]> = [
+      [SE, FE, ['react']],
+      [SE, FE, ['react', 'typescript']],
+      [SE, BE, ['nestjs']],
+      [SE, FE, ['documentacion_tecnica_qa']],
+      [DA, BI, ['tableros_qa']],
+    ];
+    for (const [d, s, skills] of cases) {
+      const tree = await service.search(admin, 'v1', {
+        skills: skills.map((k) => key(d, s, k)),
+      });
+      const explorer = await engine.search(admin, 'v1', {
+        domain: d,
+        specialty: s,
+        skills: skills.join(','),
+      });
+      expect(tree.total).toBe(explorer.total);
+      expect(ids(tree.people)).toEqual(ids(explorer.people));
+    }
+  });
+
+  it('5 · skills de distintas especialidades y dominios: AND de cada contexto', async () => {
+    const crossSpecialty = await service.search(admin, 'v1', {
+      skills: [REACT, NEST],
+    });
+    expect(ids(crossSpecialty.people)).toEqual(['12']);
+    const crossDomain = await service.search(admin, 'v1', {
+      skills: [REACT, TABLEROS],
+    });
+    expect(ids(crossDomain.people)).toEqual(['13']);
+  });
+
+  it('mismo nombre en dos especialidades: identidades distintas, sin equivalencias', async () => {
+    const fe = await service.search(admin, 'v1', { skills: DOC_FE });
+    const pm = await service.search(admin, 'v1', { skills: DOC_PM });
+    expect(ids(fe.people)).toEqual(['14']);
+    expect(ids(pm.people)).toEqual(['15']);
+    const both = await service.search(admin, 'v1', {
+      skills: [DOC_FE, DOC_PM],
+    });
+    expect(both.total).toBe(0);
+  });
+
+  it('6 · nombre Y skills (sin tildes ni mayúsculas)', async () => {
+    const res = await service.search(admin, 'v1', {
+      skills: REACT,
+      q: 'angela',
+    });
+    expect(ids(res.people)).toEqual(['13']);
+    expect(res.total).toBe(1);
+  });
+
+  it('7 · cero coincidencias válidas', async () => {
+    const res = await service.search(admin, 'v1', { skills: [TS, TABLEROS] });
+    expect(res.active).toBe(true);
+    expect(res.total).toBe(0);
+    expect(res.people).toEqual([]);
+    expect(res.matches).toEqual([]);
+    expect(res.branches).toEqual({});
+  });
+
+  it('8 · sin perfil publicado no se evalúa ni se marca como carente', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    expect(res.authorizedUniverseTotal).toBe(ROWS.length);
+    // Solo personas con perfil publicado; quien no tiene perfil no aparece
+    // en ninguna lista "sin la skill".
+    expect(Object.keys(res)).not.toContain('nonMatching');
+  });
+
+  it('11 y 12 · varias posiciones: marcas en ambas, una persona por rama y total distinto', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    const elena = res.matches.find((m) => m.personId === '16');
+    expect(elena?.nodeKeys).toEqual(['16::116', '16::117']);
+    // Raíz: 11, 12, 13, 16 (17 no tiene posición) → 4 distintas.
+    expect(res.branches['1']).toBe(4);
+    expect(res.branches['3::30']).toBe(3); // 11, 12, 16
+    expect(res.branches['4::40']).toBe(2); // 13, 16
+    expect(res.total).toBe(5);
+    expect(res.locatedTotal).toBe(4);
+    expect(res.unlocatedTotal).toBe(1);
+    const fab = res.coordinations.find((c) => c.areaName === 'FÁBRICA');
+    const b2b = res.coordinations.find((c) => c.areaName === 'B2B');
+    expect(fab?.count).toBe(3);
+    expect(b2b?.count).toBe(2);
+  });
+
+  it('sin posición vigente: en la lista (último grupo), sin marca en el árbol', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    expect(res.matches.map((m) => m.personId)).not.toContain('17');
+    const last = res.people[res.people.length - 1];
+    expect(last.personId).toBe('17');
+    expect(last.group.kind).toBe('unlocated');
+    expect(last.locations).toEqual([]);
+  });
+
+  it('lista agrupada por coordinación y nombre, con ruta y jefe', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    expect(res.people.map((p) => [p.group.areaName, p.displayName])).toEqual([
+      ['B2B', 'Ángela Datos'],
+      ['FÁBRICA', 'Ana Frontend'],
+      ['FÁBRICA', 'Bruno Full'],
+      ['FÁBRICA', 'Elena Dos Posiciones'],
+      [null, 'Fabio Sin Posición'],
+    ]);
+    const ana = res.people[1];
+    expect(ana.locations[0].bossName).toBe('FÁBRICA');
+    expect(ana.locations[0].path.map((s) => s.personId)).toEqual([
+      '1',
+      '3',
+      '11',
+    ]);
+    expect(ana.matchedSkills).toEqual([{ key: REACT, label: 'React' }]);
+  });
+
+  it('una sola lectura del índice de ubicaciones para todas las coincidencias', async () => {
+    await service.search(admin, 'v1', { skills: REACT });
+    expect(locatePeople).toHaveBeenCalledTimes(1);
+    const [firstCall] = locatePeople.mock.calls as Array<[string[], string]>;
+    expect([...firstCall[0]].sort()).toEqual(['11', '12', '13', '16', '17']);
+  });
+
+  it('13 · más de 50 coincidencias: lista paginada, conteos y marcas globales', async () => {
+    rows = Array.from({ length: 63 }, (_, i) =>
+      row(String(1000 + i), `Persona ${String(i).padStart(2, '0')}`, [
+        field(SE, { [FE]: [['react', 'React']] }),
+      ]),
+    );
+    for (const r of rows as Array<{ person_id: string }>) {
+      LOCATIONS[r.person_id] = [loc(r.person_id, `9${r.person_id}`, FAB)];
+    }
+    const first = await service.search(admin, 'v1', {
+      skills: REACT,
+      pageSize: 200,
+    });
+    expect(first.total).toBe(63);
+    expect(first.people).toHaveLength(50);
+    expect(first.pagination).toEqual({ page: 1, pageSize: 50, totalPages: 2 });
+    expect(first.matches).toHaveLength(63);
+    expect(first.branches['1']).toBe(63);
+    expect(first.branches['3::30']).toBe(63);
+    const second = await service.search(admin, 'v1', {
+      skills: REACT,
+      page: 2,
+    });
+    expect(second.people).toHaveLength(13);
+    expect(second.total).toBe(63);
+    const all = new Set(
+      [...first.people, ...second.people].map((p) => p.personId),
+    );
+    expect(all.size).toBe(63);
+  });
+
+  it('19 · permisos: solo el universo de ficha completa, también en conteos y autocompletado', async () => {
+    const res = await service.search(leader, 'v1', { skills: REACT });
+    // leader (10) ve a 11 y 13; 12, 16 y 17 tienen React pero no son visibles.
+    expect(ids(res.people)).toEqual(['11', '13']);
+    expect(res.total).toBe(2);
+    expect(res.authorizedUniverseTotal).toBe(2);
+    expect(res.branches['1']).toBe(2);
+    expect(res.matches.map((m) => m.personId).sort()).toEqual(['11', '13']);
+    const sql = dataSource.query.mock.calls[0] as [
+      string,
+      [string[], boolean, string],
+    ];
+    expect(sql[1][0].sort()).toEqual(['10', '11', '13']);
+    expect(sql[1][1]).toBe(false);
+
+    const catalog = await service.skillCatalog(leader, 'v1', { q: 'react' });
+    expect(catalog.skills).toEqual([
+      expect.objectContaining({ key: REACT, count: 2 }),
+    ]);
+    // NestJS solo existe fuera de su universo: ni en sugerencias ni válida.
+    const nest = await service.skillCatalog(leader, 'v1', { q: 'nest' });
+    expect(nest.skills).toEqual([]);
+    const invalid = await service.search(leader, 'v1', { skills: NEST });
+    expect(invalid.warnings).toEqual([{ code: 'SKILL_INVALID', value: NEST }]);
+    expect(invalid.active).toBe(false);
+  });
+
+  it('claves malformadas, de catálogo inexistente o en exceso se retiran con aviso', async () => {
+    const many = Array.from({ length: 14 }, (_, i) => key(SE, FE, `x${i}`));
+    const res = await service.search(admin, 'v1', {
+      skills: ['basura', key('NOPE', FE, 'react'), REACT, ...many],
+    });
+    expect(res.query.skillKeys).toEqual([REACT]);
+    const codes = res.warnings.map((w) => w.code);
+    expect(codes.filter((c) => c === 'SKILL_KEY_INVALID')).toHaveLength(2);
+    expect(codes).toContain('SKILL_INVALID');
+    expect(codes).toContain('TOO_MANY_SKILLS');
+  });
+
+  it('filtro avanzado de dominio y especialidad sin skills', async () => {
+    const domain = await service.search(admin, 'v1', { domain: DA });
+    expect(ids(domain.people)).toEqual(['13']);
+    const specialty = await service.search(admin, 'v1', {
+      domain: SE,
+      specialty: BE,
+    });
+    expect(ids(specialty.people)).toEqual(['12']);
+    const mixed = await service.search(admin, 'v1', {
+      domain: DA,
+      skills: REACT,
+    });
+    expect(ids(mixed.people)).toEqual(['13']);
+  });
+
+  it('16 · sin criterios no lee MC1 ni ubicaciones', async () => {
+    const res = await service.search(admin, 'v1', { q: 'ana' });
+    expect(res.active).toBe(false);
+    expect(res.total).toBe(0);
+    expect(dataSource.query).not.toHaveBeenCalled();
+    expect(locatePeople).not.toHaveBeenCalled();
+  });
+
+  it('la respuesta no trae datos de contacto ni porcentajes', async () => {
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    const json = JSON.stringify(res);
+    for (const field of [
+      'edu_email',
+      'eduEmail',
+      'email',
+      'phone',
+      'document',
+      'confidence',
+      'relativeCoverage',
+      'photoUrl',
+    ]) {
+      expect(json).not.toContain(`"${field}"`);
+    }
+    expect(json).not.toContain('@example.test');
+  });
+
+  describe('2 · autocompletado', () => {
+    it('sugiere skills de todas las especialidades sin exigir dominio', async () => {
+      const res = await service.skillCatalog(admin, 'v1', {});
+      const keys = res.skills.map((s) => s.key);
+      expect(keys).toEqual(
+        expect.arrayContaining([REACT, NEST, TABLEROS, DOC_FE, DOC_PM]),
+      );
+      expect(res.skills[0]).toEqual(
+        expect.objectContaining({ key: REACT, count: 5 }),
+      );
+    });
+
+    it('ignora tildes y mayúsculas; primero lo que empieza por el texto', async () => {
+      const res = await service.skillCatalog(admin, 'v1', {
+        q: 'DOCUMENTACION',
+      });
+      expect(res.skills.map((s) => s.key).sort()).toEqual(
+        [DOC_FE, DOC_PM].sort(),
+      );
+      const typed = await service.skillCatalog(admin, 'v1', { q: 'script' });
+      expect(typed.skills.map((s) => s.key)).toEqual([TS]);
+    });
+
+    it('marca los nombres repetidos en otra especialidad con su contexto', async () => {
+      const res = await service.skillCatalog(admin, 'v1', {
+        q: 'documentación',
+      });
+      expect(res.skills.every((s) => s.ambiguousLabel)).toBe(true);
+      expect(res.skills.map((s) => s.specialty.code).sort()).toEqual(
+        [FE, PM].sort(),
+      );
+      const react = await service.skillCatalog(admin, 'v1', { q: 'react' });
+      expect(react.skills[0].ambiguousLabel).toBe(false);
+    });
+
+    it('filtros avanzados y facetas de dominio/especialidad', async () => {
+      const res = await service.skillCatalog(admin, 'v1', { domain: PPM });
+      expect(res.skills.map((s) => s.key)).toEqual([DOC_PM]);
+      expect(res.domains.find((d) => d.code === SE)?.count).toBe(6);
+      expect(res.specialties.every((s) => s.domainCode === PPM)).toBe(true);
+      const limited = await service.skillCatalog(admin, 'v1', { limit: 2 });
+      expect(limited.skills).toHaveLength(2);
+      expect(limited.totalSkills).toBe(6);
+    });
+  });
+
+  it('caché corta por viewer y plan: no mezcla universos', async () => {
+    await service.skillCatalog(admin, 'v1', { q: 're' });
+    await service.skillCatalog(admin, 'v1', { q: 'rea' });
+    await service.search(admin, 'v1', { skills: REACT });
+    expect(dataSource.query).toHaveBeenCalledTimes(1);
+    await service.search(leader, 'v1', { skills: REACT });
+    expect(dataSource.query).toHaveBeenCalledTimes(2);
+    service.clearCache();
+    await service.search(admin, 'v1', { skills: REACT });
+    expect(dataSource.query).toHaveBeenCalledTimes(3);
+  });
+
+  it('un fallo de lectura no queda en caché', async () => {
+    dataSource.query.mockImplementationOnce(() =>
+      Promise.reject(new Error('sin conexión')),
+    );
+    await expect(
+      service.search(admin, 'v1', { skills: REACT }),
+    ).rejects.toThrow('sin conexión');
+    const res = await service.search(admin, 'v1', { skills: REACT });
+    expect(res.total).toBe(5);
+  });
+});

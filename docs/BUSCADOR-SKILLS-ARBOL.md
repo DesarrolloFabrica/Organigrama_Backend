@@ -1,0 +1,277 @@
+# Buscador de skills en el árbol (fase 2 del buscador de skills)
+
+Estado: **solo local/QA**. Sin *push*, sin despliegue y sin integración con las ramas del PDF.
+
+Esta fase se construye sobre la fase 1, documentada en `docs/LOCALIZACION-PERSONAS-ARBOL.md`.
+
+## 0. Restricción permanente: no desplegar desde una base antigua
+
+Ya hubo un incidente: un despliegue hecho desde una versión vieja de la rama borró funcionalidades recientes de Organigrama. Para que no se repita:
+
+1. **Antes de desplegar, la rama debe contener las revisiones que sirven el 100 % en producción.**
+   - Compruébelo con `git merge-base --is-ancestor <commit-de-producción> HEAD` tanto en el backend como en el frontend.
+   - Los commits de producción se leen en los nombres de las revisiones de Cloud Run (`organigrama-backend-robusto-<commit>`).
+2. **Si el PDF se despliega antes que esta funcionalidad, la base cambia.**
+   - Las ramas de este buscador deben integrar primero los commits del PDF, con aprobación expresa.
+   - No basta con desplegar las ramas tal como están: hacerlo **quitaría el PDF**.
+3. **Prohibido:**
+   - desplegar con `gcloud run deploy --source`;
+   - desplegar desde `main`, que está obsoleta;
+   - desplegar desde un worktree que no sea el de la rama integrada.
+   - El backend solo se despliega con `scripts/release/desplegar-backend-produccion.ps1`.
+4. **Cada despliegue deja anotada su reversión:** la revisión anterior al 100 %.
+
+### Estado observado al empezar la fase (4-dic, solo lectura)
+
+| Servicio | Al 100 % | Etiquetadas sin tráfico |
+|---|---|---|
+| `organigrama-backend` | `robusto-06ecd19` (tag `vacantes-mayoria`) | `23b0241` (`pdf-candidata`), `b710a70` (`pdf-final`) y anteriores |
+| `organigrama-frontend` | `robusto-b3d2927` (tag `vacantes-mayoria`) | `c5409a6` (`pdf-candidata`) y anteriores |
+| `organigrama-pdf-renderer` | `031997b-gen2-s2-cerrado` | — |
+
+El PDF estaba **desplegado sin tráfico**: sus candidatas no servían a los usuarios. Esta fase no lo tocó.
+
+### Commits exclusivos del buscador
+
+Ambas ramas se llaman `feat/localizar-persona-arbol-20261204`.
+
+| Fase | Backend | Frontend | Base |
+|---|---|---|---|
+| 1 · localizar persona | `0ff73f2` | `223fab2` | `06ecd19` / `b3d2927` (producción) |
+| 2 · skills en el árbol | commit siguiente a `0ff73f2` | commit siguiente a `223fab2` | fase 1 |
+
+Las dos ramas **no** contienen los commits del PDF (`23b0241`, `b710a70`, `c5409a6`, ni los de las fases 7–8).
+
+### Cómo evitar conflictos con el despliegue paralelo del PDF
+
+- **No se tocaron:**
+  - los worktrees, las ramas ni las instancias del PDF;
+  - sus puertos: 3084, 5184, 5199, 5436, 3040, 3024 y 5178;
+  - el renderizador ni sus migraciones.
+- **Archivos compartidos con alta probabilidad de conflicto al integrar:**
+  - backend: `org-chart.controller.ts`, `org-chart.module.ts` y las especificaciones HTTP que construyen el controlador (cada una añade su proveedor);
+  - frontend: `OrgChartHeader.tsx`, `OrgChartPage.tsx`, `OrgChartExplorePage.tsx`, `index.css` y `queryKeys.ts`.
+- **Orden recomendado una vez autorizado:**
+  1. Integrar el PDF en estas ramas (o estas ramas sobre la del PDF).
+  2. Resolver los archivos anteriores.
+  3. Volver a ejecutar todas las pruebas, incluidas las E2E del PDF y las de las fases 1 y 2.
+  4. Solo entonces desplegar al 0 % con etiqueta.
+
+## 1. Qué hace
+
+- **Un campo «Buscar skill…» junto a «Buscar persona…».**
+  - Autocompleta con las skills de los perfiles MC1 publicados que el usuario puede ver, sin exigir antes un dominio.
+  - Se pueden elegir varias skills, que se combinan con **AND**. Cada una se quita sola, o todas con «Limpiar».
+  - Filtros avanzados opcionales: dominio y especialidad.
+- **Resultados sobre el árbol:**
+  - marca persistente «◆ Coincide» en cada posición de cada persona que coincide;
+  - contador «N en su rama» en cada jefe, aunque la rama esté contraída o no cargada;
+  - panel con el total y una lista agrupada por coordinación, paginada de 50 en 50;
+  - cada persona de la lista se ubica con el localizador de la fase 1.
+- **Con skills activas, «Buscar persona» busca nombre Y skills.** Sin skills, funciona igual que siempre.
+- **El explorador de competencias (`/org/competency-explorer`) no cambia.**
+
+## 2. Arquitectura
+
+```text
+GET /api/org-chart/competency-tree-search      GET /api/org-chart/competency-tree-skills
+                 │                                          │
+                 └──────────► CompetencyTreeSearchService ◄─┘
+                                   │                │
+              loadAuthorizedProfiles│                │locatePeople (una lectura del índice)
+                                   ▼                ▼
+                 CompetencyPeopleSearchService   OrgChartPersonLocationService
+                 (motor MC1 del explorador)      (índice personId → rutas, fase 1)
+```
+
+### Piezas reutilizadas (no hay un segundo motor)
+
+**`CompetencyPeopleSearchService`**, el motor del explorador.
+- El bloque de autorización y lectura de `search()` se extrajo **sin cambios de comportamiento** a `loadAuthorizedProfiles(viewer, versionId)`. `search()` lo llama.
+- Se hicieron públicos, sin cambiarlos, `findMatchingFields`, `usableFields`, `usableSpecialties`, `skillsForSpecialty`, `contextualSkillCodes` y `pickStableLabel`.
+- Las pruebas del explorador pasan igual.
+
+**`OrgChartPersonLocationService`**, el índice de ubicaciones de la fase 1.
+- Se agregó `locatePeople(ids, versionId)`: **una sola** lectura del índice cacheado para todas las coincidencias.
+- No hace una consulta por persona.
+
+**Los demás servicios se usan igual que en el resto del organigrama:**
+- `OrgChartVisibilityService`, a través del motor;
+- `buildOrgViewerContext`;
+- `resolveVersion`, que respeta versiones, Planta, overlays por coordinación y excepciones, porque el plan del índice es el mismo del árbol.
+
+### Piezas nuevas
+
+`src/org-chart/competency-tree/`:
+- `competency-tree-search.rules.ts`: reglas puras. Claves de skill, filtro de contexto, agrupación por contexto, nombre, conteos por rama y por coordinación.
+- `competency-tree-search.service.ts`: la orquestación y una caché de perfiles de 15 s.
+
+Además, `src/org-chart/dto/competency-tree-search.response.dto.ts` define los contratos.
+
+## 3. Contratos de API
+
+Ambos endpoints exigen sesión (401 sin ella).
+
+**Parámetros de versión.** Aceptan `versionId`, `versionCode` y `scopeVersionId`, igual que el resto de `/api/org-chart`.
+- `scopeVersionId` lo resuelve el interceptor del plan de lectura.
+- El resultado corresponde al árbol que se ve en pantalla. Por ejemplo, el mapa principal pide `scopeVersionId=none` y la página de una coordinación con overlay usa el overlay.
+
+### `GET /api/org-chart/competency-tree-skills`
+
+Autocompletado.
+
+| Parámetro | Uso |
+|---|---|
+| `q` | Texto. Ignora tildes y mayúsculas. Busca en la etiqueta y en el código. |
+| `domain`, `specialty` | Filtros avanzados opcionales. |
+| `limit` | 20 por defecto, máximo 50. |
+
+Respuesta:
+- `authorizedUniverseTotal`;
+- `domains[]` y `specialties[]`: facetas con su conteo;
+- `skills[]`: `{ key, domain{code,label}, specialty{code,label}, skill{code,label}, count, ambiguousLabel }`;
+- `totalSkills`.
+
+El orden es: primero lo que empieza por `q`, después por número de personas y luego por etiqueta.
+
+### `GET /api/org-chart/competency-tree-search`
+
+| Parámetro | Uso |
+|---|---|
+| `skills` | Claves `DOMINIO\|ESPECIALIDAD\|skill`, repetidas o separadas por comas. Máximo 12. |
+| `domain`, `specialty` | Filtro avanzado opcional. |
+| `q` | Nombre: todas las palabras, sin tildes, mínimo 2 caracteres. |
+| `page`, `pageSize` | `pageSize` vale 50 por defecto y como máximo. |
+
+Respuesta:
+
+| Campo | Contenido |
+|---|---|
+| `active` | `false` sin criterios. En ese caso no se lee MC1. |
+| `selectedCriteria` | Skills, dominio y especialidad reconocidos, con sus etiquetas. |
+| `warnings[]` | `SKILL_KEY_INVALID`, `SKILL_INVALID`, `TOO_MANY_SKILLS`, `DOMAIN_INVALID`, `SPECIALTY_*`. Lo inválido se retira y se avisa; nunca se reinterpreta. |
+| `authorizedUniverseTotal` | Perfiles publicados que el usuario puede evaluar. |
+| `total`, `locatedTotal`, `unlocatedTotal` | Personas **distintas** que coinciden, en todas las páginas. |
+| `matches[]` | `{ personId, nodeKeys[] }` de **todas** las coincidencias ubicadas. Sirve para las marcas del árbol. |
+| `branches` | `{ nodeKey: n }`: personas distintas por debajo de cada nodo. |
+| `coordinations[]` | Conteo por coordinación, más el grupo «sin posición vigente». |
+| `people[]` | Solo la página pedida: `{ personId, displayName, jobTitle, matchedSkills[], group, locations[], locationsTruncated }`. |
+| `pagination` | `page`, `pageSize`, `totalPages`. |
+
+No incluye correos, teléfonos, porcentajes ni niveles: solo las skills que coincidieron.
+
+## 4. Reglas de búsqueda
+
+1. **Identidad de una skill: `(dominio, especialidad, código)`.**
+   - Dos skills con el mismo nombre en especialidades distintas son **dos opciones**. El autocompletado las marca con «mismo nombre en otra especialidad».
+   - No se inventan equivalencias ni agrupaciones.
+2. **AND dentro de un mismo contexto.**
+   - Las skills de la misma especialidad se evalúan como en el explorador: una ocurrencia de ese dominio y especialidad en el perfil debe contenerlas **todas**.
+   - Con todas las skills en un solo contexto, el resultado es **idéntico** al del explorador, y hay una prueba que lo compara.
+3. **AND entre contextos distintos.** Esto es una extensión documentada, no un cambio del explorador.
+   - Las skills de especialidades o dominios distintos se agrupan por contexto.
+   - Cada grupo se evalúa como una consulta del explorador.
+   - La persona debe cumplir **todos** los grupos.
+   - Ejemplo: React (Ingeniería frontend) Y Comunicación efectiva (Gestión de proyectos) exige ambas, cada una en su propio contexto.
+4. **Filtro avanzado.** Dominio solo, o dominio + especialidad, añade la condición de tener ese contexto con al menos una skill. Es la misma regla del explorador.
+5. **Nombre + skills.** Las palabras de `q` deben aparecer todas en el nombre. Se combinan con AND con las skills.
+6. **Universo.** Solo cuentan los perfiles MC1 **publicados**, activos y vigentes de personas activas.
+   - Quien no tiene perfil publicado **no se evalúa**: no es «quien carece de la skill».
+   - El panel lo dice expresamente.
+7. **Sin porcentajes ni niveles.** Solo existe «coincide» o «no coincide».
+
+## 5. Permisos
+
+Se aplica la misma regla del explorador: autorización, coincidencia, conteos y resultados, en ese orden.
+
+- **Universo de ficha completa:**
+  - con `ORG_READ_ALL`, todos;
+  - si no, la persona misma y sus descendientes (`OrgChartVisibilityService.getVisibleDescendantIds`).
+- **Ver una posición en el árbol no autoriza a ver competencias.** Por eso el universo se filtra **antes** de comparar, y lo que queda fuera no aporta:
+  - ni coincidencias;
+  - ni conteos por rama o coordinación;
+  - ni marcas;
+  - ni opciones de autocompletado, cuyo catálogo sale solo de los perfiles autorizados.
+- **Sin universo**, las respuestas vienen vacías. Un 401 o 403 se muestra como «No tienes permiso…», sin datos.
+- **La caché nunca mezcla universos.** Su clave es versión, plan, persona que consulta y alcance.
+
+## 6. Resaltado y conteo
+
+- **Marcas.**
+  - `matches[].nodeKeys` trae **todas** las posiciones de cada coincidencia, no solo las de la página.
+  - El frontend marca esas claves en las tarjetas del mapa, las mini tarjetas y la lista de equipo.
+  - La marca es un contorno punteado ámbar persistente, distinto del anillo de 3,2 s de la fase 1, y un chip «◆ Coincide». No cambia colores, fotos ni insignias.
+- **Contador por rama.**
+  - Para cada ruta de cada persona ubicada, se suman todos los ancestros de la ruta.
+  - Cada nodo cuenta personas **distintas**: una persona con dos posiciones bajo el mismo jefe cuenta una vez, y bajo dos jefes, una vez en cada uno.
+  - La persona no se cuenta en su propia rama.
+  - Como sale del índice completo, cuenta también los niveles no cargados o contraídos.
+- **Coordinaciones.** Son las del índice de la fase 1 (dirección, coordinación o ninguna).
+  - Si dos coordinaciones tienen el mismo nombre, el jefe las distingue.
+  - Las personas sin posición vigente forman su propio grupo, al final.
+- **Paginación.** `total`, `branches`, `coordinations` y `matches` son globales; solo `people` se pagina. Cambiar de página no cambia las marcas ni los contadores.
+
+## 7. Archivos
+
+**Nuevos**
+- `src/org-chart/competency-tree/competency-tree-search.rules.ts` y `.rules.spec.ts`
+- `src/org-chart/competency-tree/competency-tree-search.service.ts` y `.service.spec.ts`
+- `src/org-chart/competency-tree/competency-tree-search.http.spec.ts`
+- `src/org-chart/dto/competency-tree-search.response.dto.ts`
+- `test/qa/skills-tree/11_perfiles_skills_arbol.sql` y `README.md`
+- `docs/BUSCADOR-SKILLS-ARBOL.md`
+
+**Modificados**
+- `src/org-chart/competency-people-search.service.ts`: se extrajo `loadAuthorizedProfiles` y los ayudantes pasaron a públicos. La semántica no cambia.
+- `src/org-chart/locations/org-chart-person-location.service.ts`: `locatePeople`. Se prueba en `.service.spec.ts`.
+- `src/org-chart/org-chart.controller.ts`: los dos endpoints.
+- `src/org-chart/org-chart.module.ts`: el proveedor.
+- `org-chart-export.http.spec.ts`, `vacancies/org-chart-vacancies.http.spec.ts` y `locations/org-chart-person-location.http.spec.ts`: el proveedor nuevo en sus módulos de prueba.
+
+## 8. Pruebas
+
+**Unitarias e integración (jest).** `npx jest src/org-chart`: 44 suites y 579 pruebas en verde. La suite omitida, de 27 pruebas, ya estaba omitida antes.
+
+**`competency-tree-search.service.spec.ts`.** Usa el motor real con datos falsos y cubre:
+- búsqueda directa;
+- AND equivalente al explorador, con 5 consultas comparadas;
+- contextos distintos y mismo nombre en dos especialidades;
+- nombre + skills;
+- cero resultados y personas sin perfil;
+- varias posiciones, personas sin ubicación, lista agrupada y una sola lectura del índice;
+- 63 coincidencias, con páginas de 50 + 13 y la raíz contando 63;
+- permisos, también en el autocompletado;
+- claves inválidas, filtro avanzado, sin criterios y sin datos de contacto;
+- autocompletado (4 pruebas);
+- caché por persona y plan, y fallos que no se cachean.
+
+**Las demás especificaciones:**
+- `competency-tree-search.rules.spec.ts`: claves, contexto, agrupación, nombre y conteos (niveles no cargados, dos posiciones, autoexclusión, sin ubicación, coordinaciones homónimas);
+- `competency-tree-search.http.spec.ts`: 401, parámetros, plan de versión y que la ruta del explorador no cambie;
+- `org-chart-person-location.service.spec.ts`: `locatePeople` lee en lote y devuelve las mismas rutas que `locatePerson`.
+
+**Verificaciones estáticas.**
+- `tsconfig.build.json` compila sin errores.
+- ESLint: los archivos nuevos y modificados no tienen errores.
+- `tsc -p tsconfig.json` muestra errores en `scripts/*`, `competency-people-search.service.spec.ts:93` y `video/org-chart-video-stream.service.spec.ts:30`. Ya estaban antes; esta fase no los introduce.
+
+**E2E.** Están en el frontend: `e2e/skills-arbol.spec.ts`. Ver `docs/BUSCADOR-SKILLS-ARBOL.md` del frontend.
+
+## 9. Riesgos y límites
+
+- **Caché de perfiles de 15 s.** Un perfil publicado hace menos de 15 s puede no aparecer todavía. Hay como máximo 200 entradas y las consultas iguales en curso se agrupan.
+- **Costo.** Cada búsqueda evalúa en memoria el universo autorizado: unos cientos de perfiles en producción. El índice de ubicaciones ya está cacheado (60 s).
+  - No se midió contra producción; esta fase no tenía autorización para leerla.
+  - Antes de desplegar, conviene una medición de solo lectura.
+- **AND entre contextos.** Extiende el explorador, que exige elegir un único contexto.
+  - Si el negocio prefiere otra semántica, por ejemplo «cualquiera de», el cambio queda aislado en `groupSkillsByContext` y en el filtro del servicio.
+- **`unlocatedTotal`.** Las personas con perfil y sin posición vigente cuentan en el total y en la lista, pero no tienen marca en el árbol.
+- **Hasta 12 skills por búsqueda.** Las excedentes se retiran con un aviso.
+
+## 10. Entorno local aislado
+
+Es el mismo de la fase 1 (`docs/LOCALIZACION-PERSONAS-ARBOL.md` §7): frontend en 5187, backend en 3063 y base en 5438.
+
+- Hay que aplicar además `test/qa/skills-tree/11_perfiles_skills_arbol.sql`; ver su `README.md`.
+- Tras recompilar el backend (`npx nest build`), hay que reiniciar el proceso que escucha en 3063.
+- Antes de reiniciar, compruebe que el puerto es de este entorno y no del PDF.

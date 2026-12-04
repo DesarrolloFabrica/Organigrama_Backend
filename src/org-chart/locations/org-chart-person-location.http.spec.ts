@@ -27,6 +27,7 @@ import { OrgChartDirectoryExportService } from '../org-chart-directory-export.se
 import { OrgChartVersionReadPlanInterceptor } from '../org-chart-version-read-plan.interceptor';
 import { getOrgChartVersionReadPlanCacheKey } from '../org-chart-version-read-plan';
 import { OrgChartPersonLocationService } from './org-chart-person-location.service';
+import { CompetencyTreeSearchService } from '../competency-tree/competency-tree-search.service';
 
 const LOCATED = {
   personId: '5',
@@ -106,6 +107,7 @@ describe('GET /api/org-chart/person/:personId/locations (HTTP)', () => {
         OrgChartVersionReadPlanInterceptor,
         { provide: OrgChartVersionService, useValue: versionService },
         { provide: OrgChartPersonLocationService, useValue: locationService },
+        { provide: CompetencyTreeSearchService, useValue: unused },
         {
           provide: OrgChartService,
           useValue: { getPersonDetail: personDetail },

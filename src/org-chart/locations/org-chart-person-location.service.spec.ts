@@ -165,6 +165,31 @@ describe('OrgChartPersonLocationService', () => {
     }
   });
 
+  it('locatePeople: varias personas con una lectura del índice y sin consultas por persona', async () => {
+    const { dataSource, calls } = makeDataSource();
+    const service = new OrgChartPersonLocationService(dataSource);
+
+    const result = await service.locatePeople(
+      ['5', '6', '7', '8', 'x', '5'],
+      '4',
+    );
+
+    expect([...result.keys()]).toEqual(['5', '6', '7', '8']);
+    expect(result.get('5')?.locations.map((l) => l.nodeKey)).toEqual(['5::30']);
+    expect(result.get('6')?.locations.map((l) => l.nodeKey)).toEqual([
+      '6::31',
+      '6::40',
+    ]);
+    expect(result.get('7')).toEqual({ locations: [], truncated: false });
+    expect(result.get('8')).toEqual({ locations: [], truncated: false });
+    // Mismas rutas que la consulta individual de la fase 1.
+    const single = await service.locatePerson('6', '4');
+    expect(result.get('6')?.locations).toEqual(single.locations);
+    // Aristas, hijos por posición y personas: 3 lecturas en total, ninguna
+    // `isActivePerson` por persona.
+    expect(calls).toHaveLength(3);
+  });
+
   it('reutiliza el índice del mismo plan (una sola lectura de aristas)', async () => {
     const { dataSource, calls } = makeDataSource();
     const service = new OrgChartPersonLocationService(dataSource);
