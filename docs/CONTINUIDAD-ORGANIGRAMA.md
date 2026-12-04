@@ -92,6 +92,30 @@ Ramas anteriores conservadas en GitHub, sin cambios:
   - Pendiente de despliegue: la Coordinación General (alcance `direction`) ve sus requisiciones, con el emblema de su coordinación.
 - **Versionamiento** (selector y vistas de versiones): solo para `desarrollofabrica@cun.edu.co`. El resto ve la versión oficial.
 
+## Restricción vigente: buscador de skills y exportador PDF (desde el 4-dic-2026)
+
+Hay dos desarrollos en paralelo que parten de los **mismos commits de producción**: backend `06ecd19` y frontend `b3d2927`.
+
+| Desarrollo | Ramas | Estado |
+|---|---|---|
+| Exportador PDF | Las suyas: candidatas BE `b710a70` / FE `c5409a6` y siguientes. Se lleva en otra sesión de trabajo. | **Se despliega primero** |
+| Buscador de skills | `feat/localizar-persona-arbol-20261204`, en los dos repositorios | Desarrollo por fases en local y en QA aislado |
+
+**Reglas mientras el PDF no esté desplegado:**
+- El buscador continúa solo en su entorno local y en su QA aislado (5187/3063/5438), con una instancia de solo lectura para datos reales (5173/3066/5443).
+- No se integran todavía los cambios del PDF en el buscador, ni al revés.
+- No se despliega ni se modifica producción. No se tocan las ramas, worktrees, instancias, permisos, migraciones ni el renderizador del PDF.
+- `main` no se modifica ni se fusiona.
+- Cada cambio del buscador va en un **commit independiente** que se respalda en su rama de GitHub. Así se pueden aplicar con `cherry-pick` uno por uno.
+- Los archivos compartidos y sus riesgos se documentan en `docs/BUSCADOR-SKILLS-EXPEDIENTE.md` §11.
+
+**Procedimiento cuando el PDF esté desplegado:**
+1. El usuario entrega los SHA definitivos de frontend y backend que queden al 100 %. Se verifican en Cloud Run.
+2. Se crea una **rama de integración nueva** desde esos SHA.
+3. Se incorporan **exclusivamente** los commits del buscador, listados en el expediente §1.
+4. Antes de desplegar se ejecutan las pruebas de regresión de las dos funcionalidades y de las anteriores: exportadores HTML/Excel/PDF, vacantes, versionamiento, fotos y explorador. Ver el expediente §12.
+5. El despliegue se hace al 0 % con etiqueta y requiere autorización expresa.
+
 ## 5. Despliegue en producción
 
 - **Proyecto y región:** `it-fab-contenido-edu-5`, `us-central1`.
