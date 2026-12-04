@@ -45,6 +45,12 @@ describe('textos institucionales del PDF (configuración localizada)', () => {
     );
   });
 
+  it('fase 8E.2: las diez descripciones están aprobadas y el anexo sigue pendiente', () => {
+    for (const clave of SECCIONES)
+      expect(PDF_TEXTOS[clave].aprobado).toBe(true);
+    expect(PDF_TEXTOS.anexo.aprobado).toBe(false);
+  });
+
   it('el modelo copia texto y aprobación tal cual de la configuración (la marca «Borrador» depende solo de `aprobado`)', () => {
     const DGO = 'DIRECCION GENERAL DE OPERACIONES';
     const filas: Array<[string, string | null, string, string, string]> = [

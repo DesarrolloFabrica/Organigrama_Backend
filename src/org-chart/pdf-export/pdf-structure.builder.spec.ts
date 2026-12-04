@@ -235,8 +235,9 @@ describe('construirEstructuraPdf', () => {
     expect(modelo.niveles).toBe(5); // raíz → CG → cabeza → líder → miembro
   });
 
-  it('textos: los de la configuración, marcados como no aprobados', () => {
-    expect(modelo.textos.direccion.aprobado).toBe(false);
+  it('textos: los de la configuración, con su marca de aprobación', () => {
+    // Fase 8E.2: los diez textos de la fase 8B están aprobados.
+    expect(modelo.textos.direccion.aprobado).toBe(true);
     expect(modelo.textos.direccion.texto.length).toBeGreaterThan(20);
     // Área sin texto propio → texto pendiente, también sin aprobar.
     expect(modelo.textos['area-bienestar']).toMatchObject({ aprobado: false });
@@ -253,7 +254,6 @@ describe('construirEstructuraPdf', () => {
       ['1', '10', '2', '20', '3', '30', '50'].sort(),
     );
   });
-
 
   it('determinista: la misma entrada produce el mismo modelo', () => {
     expect(JSON.stringify(construirEstructuraPdf(fuente()))).toBe(

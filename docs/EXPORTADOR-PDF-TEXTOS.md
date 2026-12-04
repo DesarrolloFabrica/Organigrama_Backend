@@ -1,10 +1,18 @@
 # Exportador PDF · Textos institucionales para revisión final
 
-**Estado (2-dic-2026): ningún texto está aprobado.** El PDF sigue mostrando los
-textos *actuales* con el sello «Borrador · por validar»
-(`src/org-chart/pdf-export/pdf-texts.config.ts`, `aprobado: false`). Los
-*propuestos* de esta tabla **no se han aplicado**: se aplican cuando usted los
-apruebe, uno por uno.
+**Estado (4-dic-2026, fase 8E.2):** las **diez descripciones** de la fase 8B
+(dirección, coordinación general y las ocho coordinaciones) están aprobadas por
+el responsable del proyecto para esta versión del documento
+(`src/org-chart/pdf-export/pdf-texts.config.ts`, `aprobado: true`); el PDF ya no
+les pone el sello «Borrador · por validar». Siguen pendientes:
+- el texto del **anexo** (`aprobado: false`), que solo se imprime si hay personas
+  activas fuera de la Dirección; en la versión vigente no aparece;
+- el texto genérico `PDF_TEXTO_PENDIENTE`, que solo se usaría para una coordinación
+  nueva sin texto configurado;
+- las denominaciones de la tabla «Denominaciones pendientes de confirmación», que
+  no llevan sello y no se modificaron.
+
+Las tablas siguientes son el historial de propuestas (fases 7.3 y anteriores).
 
 ## Criterios
 
