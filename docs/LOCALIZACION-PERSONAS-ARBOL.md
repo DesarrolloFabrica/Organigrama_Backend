@@ -234,7 +234,9 @@ SMOKE_FRONTEND_URL=http://localhost:5187 SMOKE_API_BASE_URL=http://localhost:306
 
 La especificación se niega a correr sin esas variables o contra 5173/5174/3000/3001.
 
-## 8. Fase 2 (pendiente de aprobación)
+## 8. Fase 2 (plan original; ya implementada)
+
+La fase 2 se aprobó e implementó en `9f03bb2`. La versión vigente está en `docs/BUSCADOR-SKILLS-ARBOL.md`, y el expediente completo en `docs/BUSCADOR-SKILLS-EXPEDIENTE.md`. Esta sección conserva el plan original.
 
 1. **Campo de skills junto al buscador de personas**, con autocompletado del catálogo real. El backend `CompetencyPeopleSearchService` ya existe.
 2. **Filtros avanzados opcionales** de dominio y especialidad, y varias skills combinadas con AND.
