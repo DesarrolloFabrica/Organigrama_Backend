@@ -101,6 +101,13 @@ const CODIGOS_RENDERIZADOR = new Set<PdfCodigoFallo>([
   'PDF_DEMASIADAS_PAGINAS',
 ]);
 
+/**
+ * Textos del frente de Cloud Run por saturación (vistos en 8D.1 y 8D.2):
+ *  - 500 «The request was aborted after waiting too long for an available instance.»
+ *  - 429 «Rate exceeded.»
+ */
+const SIN_INSTANCIA_DISPONIBLE = /\bavailable instance\b|\brate exceeded\b/i;
+
 function numero(h: Headers, nombre: string): number {
   const v = Number(h.get(nombre));
   return Number.isFinite(v) && v >= 0 ? v : 0;
@@ -254,13 +261,15 @@ export class PdfRenderClient {
 
     if (r.status !== 200) {
       let codigo: unknown;
+      let texto = '';
       try {
-        codigo = ((await r.json()) as { codigo?: unknown }).codigo;
+        texto = (await r.text()).slice(0, 4096);
+        codigo = (JSON.parse(texto) as { codigo?: unknown }).codigo;
       } catch {
         codigo = undefined;
       }
       throw new PdfRenderError(
-        this.codigoDeEstado(r.status, codigo),
+        this.codigoDeEstado(r.status, codigo, texto),
         `Renderizador: HTTP ${r.status}${typeof codigo === 'string' ? ` ${codigo.slice(0, 60)}` : ''}.`,
       );
     }
@@ -373,13 +382,31 @@ export class PdfRenderClient {
     }
   }
 
-  /** Traduce la respuesta del renderizador a un código propio (lista cerrada). */
-  private codigoDeEstado(estado: number, codigo: unknown): PdfCodigoFallo {
+  /**
+   * Traduce la respuesta del renderizador a un código propio (lista cerrada).
+   *
+   * El renderizador SIEMPRE responde sus errores en JSON con `codigo`. Una
+   * respuesta sin ese JSON la generó el frente de Cloud Run. Si su texto dice
+   * que no hubo instancia disponible (máximo de instancias ocupado; Cloud Run
+   * lo devuelve como 429 o 500, fase 8D.2), es saturación → PDF_BUSY, no un
+   * fallo del motor. Sin reintentos: el usuario vuelve a intentar.
+   */
+  private codigoDeEstado(
+    estado: number,
+    codigo: unknown,
+    texto = '',
+  ): PdfCodigoFallo {
     if (
       typeof codigo === 'string' &&
       CODIGOS_RENDERIZADOR.has(codigo as PdfCodigoFallo)
     )
       return codigo as PdfCodigoFallo;
+    if (
+      codigo === undefined &&
+      (estado === 429 || estado === 500 || estado === 503) &&
+      SIN_INSTANCIA_DISPONIBLE.test(texto)
+    )
+      return 'PDF_BUSY';
     if (estado === 401 || estado === 403) return 'PDF_RENDER_AUTH_FAILED';
     if (estado === 429) return 'PDF_BUSY';
     if (estado === 400 || estado === 409 || estado === 413 || estado === 415)

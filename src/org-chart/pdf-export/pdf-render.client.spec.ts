@@ -241,6 +241,81 @@ describe('PdfRenderClient', () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
+  // Fase 8D.2: el frente de Cloud Run (no el renderizador) responde sin el JSON
+  // del contrato cuando no hay instancia disponible (máximo de instancias).
+  it.each([
+    [
+      500,
+      'The request was aborted after waiting too long for an available instance. Additional troubleshooting documentation can be found at: https://cloud.google.com/run/docs/troubleshooting#abort-request',
+      'PDF_BUSY',
+    ],
+    [429, 'Rate exceeded.', 'PDF_BUSY'],
+    [
+      500,
+      'The request was aborted because there was no available instance.',
+      'PDF_BUSY',
+    ],
+    [
+      503,
+      '<html>The request was aborted because there was no available instance.</html>',
+      'PDF_BUSY',
+    ],
+    [
+      500,
+      '<html><title>500 Internal Server Error</title></html>',
+      'PDF_RENDER_FAILED',
+    ],
+    [503, 'Service Unavailable', 'PDF_RENDER_UNAVAILABLE'],
+  ])(
+    'frente de Cloud Run: HTTP %i «%s» → %s (sin reintentos)',
+    async (estado, texto, esperado) => {
+      const { c, f } = cliente(() =>
+        Promise.resolve(
+          new Response(texto, {
+            status: estado,
+            headers: { 'content-type': 'text/html; charset=UTF-8' },
+          }),
+        ),
+      );
+      expect(
+        await codigoDe(
+          c.generar(CONFIG, {
+            modelo: MODELO,
+            fotos: new Map(),
+            grandes: new Set(),
+          }),
+        ),
+      ).toBe(esperado);
+      expect(f).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('un 500 del renderizador con su JSON sigue siendo fallo del motor aunque el mensaje mencione instancias', async () => {
+    const { c } = cliente(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            codigo: 'PDF_RENDER_FAILED',
+            mensaje: 'no available instance',
+          }),
+          {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
+      ),
+    );
+    expect(
+      await codigoDe(
+        c.generar(CONFIG, {
+          modelo: MODELO,
+          fotos: new Map(),
+          grandes: new Set(),
+        }),
+      ),
+    ).toBe('PDF_RENDER_FAILED');
+  });
+
   it.each([
     ['tipo distinto', respuestaPdf(PDF, { 'content-type': 'text/html' })],
     ['sin la firma %PDF', respuestaPdf(Buffer.from('<html>no</html>'))],
