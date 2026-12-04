@@ -1,6 +1,8 @@
 # Buscador de skills en el árbol (fase 2 del buscador de skills)
 
-Estado: **solo local/QA**. Sin *push*, sin despliegue y sin integración con las ramas del PDF.
+Estado (fase 5, 4-dic-2026): **respaldado en GitHub** en la rama propia. Sin despliegue, sin fusionar y sin integración con las ramas del PDF. La validación con la sesión institucional está pendiente.
+
+El expediente completo está en `docs/BUSCADOR-SKILLS-EXPEDIENTE.md`: auditoría, validación con datos reales, rendimiento, deudas, integración tras el PDF, regresión y *rollback*.
 
 Esta fase se construye sobre la fase 1, documentada en `docs/LOCALIZACION-PERSONAS-ARBOL.md`.
 
@@ -38,7 +40,8 @@ Ambas ramas se llaman `feat/localizar-persona-arbol-20261204`.
 | Fase | Backend | Frontend | Base |
 |---|---|---|---|
 | 1 · localizar persona | `0ff73f2` | `223fab2` | `06ecd19` / `b3d2927` (producción) |
-| 2 · skills en el árbol | commit siguiente a `0ff73f2` | commit siguiente a `223fab2` | fase 1 |
+| 2 · skills en el árbol | `9f03bb2` | `fc44665` | fase 1 |
+| 5 · tooltip y documentación | commit de documentación siguiente a `9f03bb2` | `3fa8e08` y su commit de documentación | fase 2 |
 
 Las dos ramas **no** contienen los commits del PDF (`23b0241`, `b710a70`, `c5409a6`, ni los de las fases 7–8).
 
@@ -261,8 +264,7 @@ Se aplica la misma regla del explorador: autorización, coincidencia, conteos y 
 
 - **Caché de perfiles de 15 s.** Un perfil publicado hace menos de 15 s puede no aparecer todavía. Hay como máximo 200 entradas y las consultas iguales en curso se agrupan.
 - **Costo.** Cada búsqueda evalúa en memoria el universo autorizado: unos cientos de perfiles en producción. El índice de ubicaciones ya está cacheado (60 s).
-  - No se midió contra producción; esta fase no tenía autorización para leerla.
-  - Antes de desplegar, conviene una medición de solo lectura.
+  - Medido en la fase 4 con datos reales y en solo lectura: primera búsqueda ~0,5 s (4 consultas), después 1–2,5 ms desde la caché. Ver el expediente, §7.
 - **AND entre contextos.** Extiende el explorador, que exige elegir un único contexto.
   - Si el negocio prefiere otra semántica, por ejemplo «cualquiera de», el cambio queda aislado en `groupSkillsByContext` y en el filtro del servicio.
 - **`unlocatedTotal`.** Las personas con perfil y sin posición vigente cuentan en el total y en la lista, pero no tienen marca en el árbol.
