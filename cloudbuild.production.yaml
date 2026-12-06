@@ -1,20 +1,23 @@
-# Backend Organigrama · construcción y despliegue SIN TRÁFICO para producción.
+# Backend Organigrama · CONSTRUCCIÓN de la imagen de producción (sin despliegue).
 #
 # Único procedimiento autorizado (docs/FOTOS-MANUALES.md y docs/DEPLOY_PRODUCCION.md).
-# Se lanza con scripts/release/desplegar-backend-produccion.ps1, que envía un
-# `git archive` limpio del commit publicado. Este archivo:
+# Se lanza con scripts/release/desplegar-backend-produccion.ps1 -Etapa Construir,
+# que envía un `git archive` limpio del commit publicado. Este archivo:
 #   1. descarta cualquier foto que haya viajado con el código fuente;
 #   2. descarga las fotografías manuales del bucket privado (identidad de Cloud Build);
 #   3. las verifica contra el inventario versionado (id, archivo, SHA256);
 #   4. construye la imagen (el Dockerfile vuelve a verificar en la etapa final);
 #   5. comprueba las fotos dentro del contenedor final;
-#   6. publica la imagen y crea una revisión de Cloud Run SIN TRÁFICO.
-# El paso de tráfico es manual y posterior a las validaciones.
-# Cualquier falla detiene el build: nada se publica ni se despliega.
+#   6. publica la imagen e informa su digest (línea IMAGEN_PUBLICADA=…).
+#
+# Desde la fase 8F.2 Cloud Build NO despliega: corre con la cuenta compartida,
+# que tras P-1 ya no puede asignar la cuenta dedicada del backend. La revisión
+# la crea el operador autorizado (etapa Desplegar del mismo script), por digest,
+# con la cuenta dedicada y los secretos de Secret Manager.
+# Cualquier falla detiene el build: nada se publica.
 
 substitutions:
   _GIT_SHA: ''
-  _TRAFFIC_TAG: ''
   _SERVICE: organigrama-backend
   _REGION: us-central1
   _REPOSITORY: cloud-run-source-deploy
@@ -35,7 +38,6 @@ steps:
       - -c
       - |
         [[ "${_GIT_SHA}" =~ ^[0-9a-f]{40}$$ ]] || { echo "_GIT_SHA debe ser el SHA completo (40 hex)."; exit 1; }
-        [[ "${_TRAFFIC_TAG}" =~ ^[a-z][a-z0-9-]{0,40}$$ ]] || { echo "_TRAFFIC_TAG inválido."; exit 1; }
         mkdir -p public/profile-photos
         # Las fotos solo pueden venir del bucket privado.
         find public/profile-photos -type f ! -name .gitkeep -print -delete
@@ -95,22 +97,22 @@ steps:
 
   - id: publicar-imagen
     name: gcr.io/cloud-builders/docker
-    args: ['push', '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE}:${_GIT_SHA}']
-
-  - id: desplegar-sin-trafico
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     args:
       - -euo
       - pipefail
       - -c
       - |
-        CORTO=$$(echo "${_GIT_SHA}" | cut -c1-7)
-        gcloud run deploy "${_SERVICE}" \
-          --project="${PROJECT_ID}" \
-          --region="${_REGION}" \
-          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE}:${_GIT_SHA}" \
-          --no-traffic \
-          --tag="${_TRAFFIC_TAG}" \
-          --revision-suffix="robusto-$$CORTO" \
-          --update-labels="commit=$$CORTO,fotos-manuales=verificadas"
+        IMAGEN="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE}:${_GIT_SHA}"
+        docker push "$$IMAGEN"
+        # El operador despliega por este digest (inmutable), no por la etiqueta.
+        DIGEST=$$(docker inspect --format='{{index .RepoDigests 0}}' "$$IMAGEN")
+        [[ "$$DIGEST" == *@sha256:* ]] || { echo "No se obtuvo el digest publicado."; exit 1; }
+        echo "IMAGEN_PUBLICADA=$$DIGEST"
+
+# Cloud Build registra el digest en el resultado de la compilación
+# (results.images[].digest). El script lo lee con `gcloud builds describe`,
+# porque `gcloud builds submit` no muestra los logs de Cloud Logging.
+# La imagen ya se publicó en el paso anterior: este registro no la cambia.
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPOSITORY}/${_SERVICE}:${_GIT_SHA}

@@ -1,15 +1,34 @@
 # Checklist de despliegue a producción (Organigrama Backend)
 
-## 0. Procedimiento obligatorio (desde el 1-dic-2026)
+## 0. Procedimiento obligatorio (desde el 1-dic-2026; etapas desde la fase 8F.2)
 
-El backend de producción se construye y despliega **solo** así:
+El backend de producción se construye y despliega **solo** con `scripts/release/desplegar-backend-produccion.ps1`, en dos etapas:
 
 ```powershell
-# Con el commit ya publicado en GitHub (no main):
-.\scripts\release\desplegar-backend-produccion.ps1 -TrafficTag <tag> -Commit <sha>
+# 1. Construir (commit ya publicado en GitHub, no main). Informa el digest de la imagen.
+.\scripts\release\desplegar-backend-produccion.ps1 -Etapa Construir -Commit <sha>
+
+# 2. Desplegar sin tráfico, como operador autorizado (persona), por digest:
+.\scripts\release\desplegar-backend-produccion.ps1 -Etapa Desplegar -Commit <sha> `
+  -Imagen <repositorio@sha256:…> -TrafficTag <tag> `
+  -VersionSecretoBd <n> -VersionSecretoJwt <n> -VersionSecretoVideo <n>
+
+# Revisión de reversión compatible con la configuración nueva (imagen de robusto-06ecd19):
+.\scripts\release\desplegar-backend-produccion.ps1 -Etapa Reversion -TrafficTag reversion-segura `
+  -VersionSecretoBd <n> -VersionSecretoJwt <n> -VersionSecretoVideo <n>
+
+# Cualquier etapa con -SoloPlan muestra los comandos sin llamar a gcloud.
 ```
 
-- **Qué hace:** ejecuta `cloudbuild.production.yaml`, que descarga las fotografías manuales del bucket privado, las verifica por SHA256, construye la imagen, comprueba el contenedor final y crea una revisión **sin tráfico**.
+- **Construir:** `cloudbuild.production.yaml` descarga las fotografías manuales del bucket privado, las verifica por SHA256, construye la imagen, comprueba el contenedor final y la publica. **Cloud Build ya no despliega:** corre con la cuenta compartida, que tras P-1 no puede asignar la cuenta dedicada.
+- **Desplegar / Reversion:** el operador crea la revisión **sin tráfico**:
+  - con la cuenta dedicada `organigrama-backend@` y por digest;
+  - con `DB_PASSWORD`, `LOGIN_LOGS_DB_PASSWORD`, `AUTH_JWT_SECRET` (y `PERSON_VIDEO_STREAM_TICKET_SECRET`) desde Secret Manager, con versión fijada.
+  - Antes comprueba P-1, la cuenta dedicada y que cada secreto solo lo lea ella. Después valida la revisión y que no reciba tráfico.
+  - Ningún valor aparece en argumentos, archivos ni logs: la plantilla del servicio se analiza en memoria (`scripts/release/despliegue-backend.cjs`).
+- **Secretos:** se preparan con `node scripts/release/preparar-secretos-backend.cjs` (sin argumentos solo muestra el plan; `--ejecutar` requiere autorización).
+- **Exclusividad:** `scripts/release/verificar-exclusividad.cloudbuild.yaml` comprueba, como la cuenta compartida, que no puede actuar como las cuentas de Organigrama ni invocar el renderizador.
+- **Pruebas del procedimiento:** `node --test test/release-assets/*.test.cjs test/release/*.test.cjs` (el script las ejecuta siempre).
 - **Construcción sin fotos:** `gcloud run deploy --source` o un `docker build` sin las fotos **fallan**.
 - **Antes de mover tráfico:**
   - el log de arranque dice `Fotos locales indexadas: 7`;

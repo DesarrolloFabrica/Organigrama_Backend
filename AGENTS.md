@@ -4,7 +4,8 @@ Lea primero `docs/CONTINUIDAD-ORGANIGRAMA.md` y `docs/DEPLOY_PRODUCCION.md`.
 
 ## Reglas obligatorias
 
-- **Despliegue de producción:** solo con `scripts/release/desplegar-backend-produccion.ps1`, que usa `cloudbuild.production.yaml`.
+- **Despliegue de producción:** solo con `scripts/release/desplegar-backend-produccion.ps1`, que usa `cloudbuild.production.yaml` para construir (`-Etapa Construir`) y crea la revisión sin tráfico como operador, con la cuenta dedicada y los secretos de Secret Manager (`-Etapa Desplegar`, `-Etapa Reversion`).
+  - Nunca imprimir, copiar a archivos ni pasar como argumento el valor de un secreto o de una variable sensible.
   - Nunca con `gcloud run deploy --source` ni con imágenes construidas a mano.
   - El procedimiento recupera las fotografías manuales del bucket privado y bloquea la construcción si falta alguna o su SHA256 no coincide. Ver `docs/FOTOS-MANUALES.md`.
 - **Fotografías manuales:**

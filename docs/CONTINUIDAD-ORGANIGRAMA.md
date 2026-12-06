@@ -121,7 +121,7 @@ Ramas anteriores conservadas en GitHub, sin cambios:
 
 - **Procedimiento del backend (obligatorio desde el 1-dic-2026):**
   1. Publicar la rama en GitHub.
-  2. `.\scripts\release\desplegar-backend-produccion.ps1 -TrafficTag <tag> -Commit <sha>`. Hace el `git archive`, descarga y verifica las fotos del bucket privado, construye, comprueba el contenedor y despliega sin tráfico con `robusto-<sha7>`, heredando la configuración.
+  2. `.\scripts\release\desplegar-backend-produccion.ps1 -Etapa Construir -Commit <sha>`: `git archive`, fotos del bucket privado verificadas, imagen publicada; informa el digest. Después, `-Etapa Desplegar` (operador, por digest, cuenta dedicada y secretos de Secret Manager) crea `robusto-<sha7>` sin tráfico. Desde la fase 8F.2; ver `docs/DEPLOY_PRODUCCION.md` §0.
   3. Validar:
      - estado `Ready`;
      - configuración idéntica a la revisión anterior;

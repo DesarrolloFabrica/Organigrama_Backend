@@ -1,0 +1,100 @@
+# Organigrama · Prueba NEGATIVA de exclusividad (M6). Solo lectura.
+#
+# Corre con la identidad por defecto de Cloud Build, que es la cuenta compartida
+# 550902908078-compute@. Comprueba, con sus credenciales reales, que NO puede:
+#   - actuar como la cuenta dedicada del backend ni como la del renderizador;
+#   - emitir tokens de identidad de esas cuentas;
+#   - invocar con éxito el renderizador.
+# Incluye un control positivo (sobre sí misma conserva actAs), para que un
+# resultado vacío no se deba a un error de la propia prueba.
+#
+# No modifica nada. No imprime tokens: los cuerpos de las respuestas de emisión
+# se descartan y solo se muestra el código HTTP.
+#
+# Ejecutar (operador autorizado, después de P-1):
+#   gcloud builds submit --no-source --project=it-fab-contenido-edu-5 --region=us-central1 \
+#     --config=scripts/release/verificar-exclusividad.cloudbuild.yaml
+#
+# Resultado: el build termina en SUCCESS solo si todas las comprobaciones negativas pasan.
+
+substitutions:
+  _CUENTA_COMPARTIDA: 550902908078-compute@developer.gserviceaccount.com
+  _CUENTA_BACKEND: organigrama-backend@it-fab-contenido-edu-5.iam.gserviceaccount.com
+  _CUENTA_RENDER: organigrama-pdf-renderer@it-fab-contenido-edu-5.iam.gserviceaccount.com
+  _URL_RENDER: https://organigrama-pdf-renderer-550902908078.us-central1.run.app
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 300s
+
+steps:
+  - id: verificar-exclusividad
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -uo
+      - pipefail
+      - -c
+      - |
+        set +x
+        MD=http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default
+        YO=$$(curl -sf -H 'Metadata-Flavor: Google' "$$MD/email")
+        echo "Identidad de la compilación: $$YO"
+        if [ "$$YO" != "${_CUENTA_COMPARTIDA}" ]; then
+          echo "ERROR: la compilación no corre como la cuenta compartida; la prueba no sería representativa."
+          exit 1
+        fi
+        TOKEN=$$(curl -sf -H 'Metadata-Flavor: Google' "$$MD/token" | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+        [ -n "$$TOKEN" ] || { echo "ERROR: sin token de acceso."; exit 1; }
+        PERMISOS='{"permissions":["iam.serviceAccounts.actAs","iam.serviceAccounts.getAccessToken","iam.serviceAccounts.getOpenIdToken","iam.serviceAccounts.signBlob","iam.serviceAccounts.signJwt","iam.serviceAccounts.implicitDelegation","iam.serviceAccounts.setIamPolicy","iam.serviceAccountKeys.create"]}'
+        probar() {
+          curl -s -X POST -H "Authorization: Bearer $$TOKEN" -H 'Content-Type: application/json' \
+            -d "$$PERMISOS" "https://iam.googleapis.com/v1/projects/-/serviceAccounts/$$1:testIamPermissions"
+        }
+        FALLOS=0
+
+        # Control positivo: P-1 conserva actAs de la cuenta compartida sobre sí misma.
+        CONTROL=$$(probar "${_CUENTA_COMPARTIDA}")
+        echo "Control, sobre sí misma: $$CONTROL"
+        if ! echo "$$CONTROL" | grep -q 'iam.serviceAccounts.actAs'; then
+          echo "ERROR: el control no devuelve actAs. O la prueba no funciona, o P-1 quitó también el permiso sobre sí misma (rompería a los demás aplicativos)."
+          FALLOS=$$((FALLOS+1))
+        fi
+
+        for CUENTA in "${_CUENTA_BACKEND}" "${_CUENTA_RENDER}"; do
+          R=$$(probar "$$CUENTA")
+          echo "testIamPermissions sobre $$CUENTA: $$R"
+          if echo "$$R" | grep -q '"error"'; then
+            echo "FALLO: la consulta devolvió un error (¿la cuenta no existe?). Un error no demuestra exclusividad."
+            FALLOS=$$((FALLOS+1))
+          elif echo "$$R" | grep -q '"permissions"'; then
+            echo "FALLO: la cuenta compartida conserva permisos sobre $$CUENTA."
+            FALLOS=$$((FALLOS+1))
+          fi
+          CODIGO=$$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $$TOKEN" -H 'Content-Type: application/json' \
+            -d '{"audience":"${_URL_RENDER}"}' \
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$$CUENTA:generateIdToken")
+          echo "generateIdToken de $$CUENTA: HTTP $$CODIGO (se espera 403)"
+          if [ "$$CODIGO" != "403" ]; then
+            echo "FALLO: se esperaba 403."
+            FALLOS=$$((FALLOS+1))
+          fi
+        done
+
+        # Invocación del renderizador con la identidad compartida: nunca 2xx.
+        # Desde Cloud Build el ingreso interno ya la rechaza; dentro de la VPC la
+        # rechazaría RENDER_AUTH_INVOCADORES (403 PDF_NO_AUTORIZADO).
+        IDT=$$(curl -sf -H 'Metadata-Flavor: Google' "$$MD/identity?audience=${_URL_RENDER}")
+        CODIGO=$$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $$IDT" "${_URL_RENDER}/v1/estado")
+        echo "Renderizador /v1/estado con la identidad compartida: HTTP $$CODIGO (se espera 403 o 404)"
+        case "$$CODIGO" in
+          2*) echo "FALLO: el renderizador aceptó a la cuenta compartida."; FALLOS=$$((FALLOS+1)) ;;
+        esac
+
+        if [ "$$FALLOS" -ne 0 ]; then
+          echo "RESULTADO: $$FALLOS comprobaciones fallidas. NO abrir el renderizador."
+          exit 1
+        fi
+        echo "RESULTADO: exclusividad verificada desde la cuenta compartida."

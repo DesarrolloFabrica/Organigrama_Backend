@@ -54,7 +54,7 @@ El verificador (`release-assets/verify-profile-photos.cjs`) rechaza:
 
 ## 4. Construcción y despliegue (automático)
 
-`scripts/release/desplegar-backend-produccion.ps1 -TrafficTag <tag> [-Commit <sha>]`:
+`scripts/release/desplegar-backend-produccion.ps1 -Etapa Construir -Commit <sha>` (y después `-Etapa Desplegar`; ver `DEPLOY_PRODUCCION.md` §0):
 
 1. Exige que el commit esté publicado en `origin`.
 2. Valida el inventario y ejecuta `npm run test:release-assets`.
@@ -65,8 +65,8 @@ El verificador (`release-assets/verify-profile-photos.cjs`) rechaza:
    3. verifica id, archivo y SHA256, y que **no sobre** ningún archivo;
    4. construye la imagen. El `Dockerfile` repite la verificación en la etapa final, con modo `required` por defecto;
    5. ejecuta el verificador **dentro del contenedor final**;
-   6. publica la imagen en `us-central1-docker.pkg.dev/it-fab-contenido-edu-5/cloud-run-source-deploy/organigrama-backend:<sha>`;
-   7. crea la revisión `organigrama-backend-robusto-<sha7>` **sin tráfico**, con el tag indicado. Hereda la configuración del servicio.
+   6. publica la imagen en `us-central1-docker.pkg.dev/it-fab-contenido-edu-5/cloud-run-source-deploy/organigrama-backend:<sha>` y registra su digest.
+   7. Desde la fase 8F.2, Cloud Build **no despliega**. La revisión `organigrama-backend-robusto-<sha7>` la crea el operador **sin tráfico** (`-Etapa Desplegar`), por digest, con la cuenta dedicada y los secretos de Secret Manager.
 5. **El tráfico no se mueve automáticamente.** Se mueve a mano tras validar (§6).
 
 Si cualquier paso falla, el build se detiene y no se publica imagen ni revisión.
