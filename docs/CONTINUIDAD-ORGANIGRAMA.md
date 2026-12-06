@@ -4,6 +4,16 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 6-dic-2026 (fase 7A).** Esta sección prevalece sobre las líneas siguientes donde las contradiga.
+>
+> - **Producción con el exportador PDF publicado** (6-dic-2026, 10:49):
+>   - backend `organigrama-backend-robusto-b710a70-final` (`b710a70e969515397c3513c7dec06a8748230bcb`) al 100 %, etiqueta `pdf-publicacion`;
+>   - frontend `organigrama-frontend-robusto-c5409a6` (`c5409a6ba87b8889777d83f4e660e30916a939f6`) al 100 %;
+>   - renderizador `031997b-gen2-s2-compartida`.
+> - `AUTH_JWT_SECRET` es una referencia a Secret Manager (`organigrama-auth-jwt-secret`, v1). La migración 041 está aplicada. El PDF solo lo tiene `desarrollofabrica`. Informe: `_integracion/qa-pdf-servicio/cloudrun-8g1/PUBLICACION-PDF-8G1.md`, fuera de Git.
+> - **Reversión ordinaria:** `b710a70-final` / `c5409a6`, que conserva el PDF. `robusto-06ecd19-segura` / `b3d2927` quita el PDF y no es la reversión ordinaria. Nunca `robusto-06ecd19` sin `-segura`.
+> - **Buscador de skills integrado en local:** rama `integracion/pdf-skills-20261206` en los dos repositorios, sobre esas bases. Sin *push* y sin desplegar. Ver `docs/INTEGRACION-PDF-SKILLS-20261206.md`.
+
 - **Producción:** la versión robusta de Organigrama más todo lo entregado hasta el 27-nov-2026.
   - Base robusta: mapa, Orbit, MC1, Presentación y videos, PersonContactEditor y exportadores HTML/Excel con permisos y auditoría.
   - Rediseño del HTML v1 y ajuste de analistas.
@@ -95,13 +105,21 @@ Ramas anteriores conservadas en GitHub, sin cambios:
   - Pendiente de despliegue: la Coordinación General (alcance `direction`) ve sus requisiciones, con el emblema de su coordinación.
 - **Versionamiento** (selector y vistas de versiones): solo para `desarrollofabrica@cun.edu.co`. El resto ve la versión oficial.
 
-## Restricción vigente: buscador de skills y exportador PDF (desde el 4-dic-2026)
+## Restricción: buscador de skills y exportador PDF (4-dic-2026; cumplida el 6-dic-2026)
 
-Hay dos desarrollos en paralelo que parten de los **mismos commits de producción**: backend `06ecd19` y frontend `b3d2927`.
+> **Histórico.** El PDF se publicó el 6-dic-2026: backend `b710a70-final` y frontend `c5409a6`.
+>
+> El buscador se integró sobre esos SHA en `integracion/pdf-skills-20261206`, con los 12 commits por `cherry-pick -x` y sin conflictos (ver `docs/INTEGRACION-PDF-SKILLS-20261206.md`). Siguen vigentes:
+> - el despliegue al 0 % con etiqueta y autorización expresa;
+> - la prohibición de desplegar las ramas originales de skills, que retirarían el PDF.
+>
+> Lo que sigue documenta la regla de entonces.
+
+Había dos desarrollos en paralelo que parten de los **mismos commits de producción**: backend `06ecd19` y frontend `b3d2927`.
 
 | Desarrollo | Ramas | Estado |
 |---|---|---|
-| Exportador PDF | Las suyas: candidatas BE `b710a70` / FE `c5409a6` y siguientes. Se lleva en otra sesión de trabajo. | **Se despliega primero** |
+| Exportador PDF | Las suyas: candidatas BE `b710a70` / FE `c5409a6` y siguientes. Se lleva en otra sesión de trabajo. | **Publicado el 6-dic-2026** (antes: «se despliega primero») |
 | Buscador de skills | `feat/localizar-persona-arbol-20261204`, en los dos repositorios | Desarrollo por fases en local y en QA aislado |
 
 **Reglas mientras el PDF no esté desplegado:**
