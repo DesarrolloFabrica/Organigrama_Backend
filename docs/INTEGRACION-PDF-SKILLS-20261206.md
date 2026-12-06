@@ -358,3 +358,65 @@ Arranque (si se reinicia el equipo), en este orden:
 - Secretos `AUTH_JWT_SECRET` y `PERSON_VIDEO_STREAM_TICKET_SECRET` aleatorios y locales, generados al crear los `.env`. `DEV_LOGIN_ENABLED=true` solo aquí.
 - **Junctions:** las tres carpetas `backend-cwd-*/src` y `backend-pdf-base-b710a70/node_modules`. Están listadas en `JUNCTIONS-LEER-ANTES-DE-BORRAR.txt`: retirarlas antes de borrar.
 - Los entornos previos no se tocaron: skills 5187/3063/5438, datos reales 5173/3066/5443, PDF 3084/5184/5199/5436 y el *proxy* 5442.
+
+## 13. Publicación en producción (fases 7B y 7C, 6-dic-2026)
+
+### 13.1. Respaldo y candidatas (fase 7B)
+- Push sin force de `integracion/pdf-skills-20261206`:
+  - backend `1203c1ae9e13fd5ade79712c9f9ebe92680e8d0c`;
+  - frontend `c677f635beddd1797c4e2b1c5b80b145589dc149`.
+  - En ambos repositorios, local = remoto.
+  - No hay despliegue automático: no existen disparadores de Cloud Build, conexiones de repositorio ni `.github/workflows`.
+- Backend: script oficial `scripts/release/desplegar-backend-produccion.ps1 -TrafficTag skills`.
+  - Cloud Build `5625430f-943f-41bf-9a51-9658a76c7a92`.
+  - 7/7 fotografías verificadas por SHA256: 601, 1080, 1118, 1129, 1141, 1144 y 1154.
+  - Imagen `organigrama-backend@sha256:c79bc9d22f86c814b636d17e255614726735d0023ee338399a13cb4a860f7ff4`.
+  - Revisión `organigrama-backend-robusto-1203c1a`.
+- Frontend: `git archive` de c677f63 enviado a Cloud Build `de91b8c6-23f9-42fc-bd5b-888312f7e5d6`.
+  - Imagen `organigrama-frontend@sha256:5657554d8c55023b93f2942ea9f93a9533aeacb8b4df5ace4619864727b50ff8`.
+  - Revisión `organigrama-frontend-robusto-c677f63`.
+- Ambas candidatas se crearon con `--no-traffic` y tag `skills`.
+- Configuración efectiva de las candidatas frente a producción (`b710a70-final` / `c5409a6`):
+  - backend: 45 campos iguales y 0 distintos; frontend: 13 iguales y 0 distintos. Solo cambia la imagen.
+  - `AUTH_JWT_SECRET` sigue referenciando `organigrama-auth-jwt-secret@1`.
+  - Se conservan `DEV_LOGIN_ENABLED=false`, `DB_SYNCHRONIZE=false` y las cuatro variables `PDF_*`.
+
+### 13.2. Transferencia de tráfico (fase 7C)
+- Comprobación previa sin diferencias:
+  - producción en `b710a70-final` / `c5409a6` al 100 %;
+  - candidatas en Ready=True, al 0 % y con los digests aprobados;
+  - renderizador en `031997b-gen2-s2-compartida`;
+  - sin Cloud Build ni operaciones concurrentes.
+- **Backend:** `update-traffic --to-revisions=organigrama-backend-robusto-1203c1a=100`, de 2026-12-06 20:40:50 a 20:40:57 UTC.
+  - Sondas sin sesión: salud 200; skills, `person/{id}/locations`, PDF y `auth/me` 401; dev-login 404.
+  - El preflight CORS desde el origen productivo devuelve 204.
+  - Sin ERROR ni 5xx.
+  - Al arrancar: «Fotos locales indexadas: 7».
+- **Frontend:** `update-traffic --to-revisions=organigrama-frontend-robusto-c677f63=100`, de 20:41:46 a 20:41:53 UTC.
+  - El `index.html` es idéntico al de la candidata verificada.
+  - 26/26 recursos responden 200.
+  - El bundle contiene el buscador de skills, «Descargar PDF» y la URL productiva del backend, sin `localhost`.
+- No se modificaron etiquetas.
+  - Backend: `pdf-publicacion`, `reversion-segura`, `skills`.
+  - Frontend: `pdf-candidata`, `skills` y las históricas.
+- No se modificaron IAM, permisos, cuentas de servicio, Secret Manager, JWT, variables de entorno, redes, Cloud SQL, migraciones, Orbit, el renderizador ni el bucket.
+
+### 13.3. Estado productivo resultante
+| Servicio | Revisión al 100 % | Imagen |
+|---|---|---|
+| Backend | `organigrama-backend-robusto-1203c1a` | `sha256:c79bc9d22f86c814b636d17e255614726735d0023ee338399a13cb4a860f7ff4` |
+| Frontend | `organigrama-frontend-robusto-c677f63` | `sha256:5657554d8c55023b93f2942ea9f93a9533aeacb8b4df5ace4619864727b50ff8` |
+| Renderizador PDF | `organigrama-pdf-renderer-031997b-gen2-s2-compartida` (sin cambios) | `sha256:232fb7c8bc1a1e138c1c3ab0e7509a50be0b2288d179aaa612602f1f04f79f7a` |
+
+Reversión ordinaria, con PDF y JWT v1. Primero el frontend y después el backend:
+- `organigrama-frontend-robusto-c5409a6` (`sha256:a0eebdca…c8f5f`), Ready=True;
+- `organigrama-backend-robusto-b710a70-final` (`sha256:52f13217…0aec8e4`), Ready=True.
+
+No usar `robusto-06ecd19` ni `robusto-06ecd19-segura` para revertir skills.
+
+### 13.4. Pendiente
+- Validación institucional con la sesión institucional de la persona responsable, en https://organigrama-frontend-550902908078.us-central1.run.app.
+  - Cubre login, árbol, personas, localización, skills, fotos, videos, vacantes, novedades y descargas Excel, HTML y PDF.
+  - Cuando se descargue un PDF, comprobar en los registros que aparece `pdf/SUCCESS`.
+- Mejora futura: aviso «Localizando…» (R3).
+- Fuera de alcance: seguridad aplazada (8F2).
