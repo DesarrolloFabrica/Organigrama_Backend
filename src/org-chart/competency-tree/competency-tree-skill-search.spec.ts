@@ -168,6 +168,28 @@ const CATALOG: Fixture[] = [
     name: 'Edición de video',
     count: 4,
   },
+  // Formas observadas en el catálogo real (calibración del 7-dic-2026).
+  {
+    domain: 'EDUCATION',
+    specialty: 'TEACHING_FACILITATION',
+    code: 'ict_classroom_integration',
+    name: 'Integración de TIC en el aula',
+    count: 1,
+  },
+  {
+    domain: 'EDUCATION',
+    specialty: 'TEACHING_FACILITATION',
+    code: 'active_learning_methodologies',
+    name: 'Metodologías activas e innovación pedagógica',
+    count: 2,
+  },
+  {
+    domain: 'PROJECT_PROGRAM_MGMT',
+    specialty: 'PROJECT_MANAGEMENT',
+    code: 'it_project_management',
+    name: 'Gestión y formulación de proyectos tecnológicos',
+    count: 2,
+  },
 ];
 
 const DOCS = CATALOG.map((item) => {
@@ -332,6 +354,28 @@ describe('buscador de skills · conjunto de referencia', () => {
 
     it('«docencia» encuentra la especialidad de docencia y facilitación', () => {
       expect(codes('docencia')[0]).toBe('training_sessions');
+    });
+  });
+
+  describe('calibración con el catálogo real', () => {
+    it('«pedagogía» es estrecha: solo lo pedagógico, no toda la educación', () => {
+      expect(codes('pedagogía')).toEqual(['active_learning_methodologies']);
+      expect(codes('educación')).toContain('active_learning_methodologies');
+    });
+
+    it('«tecnología» encuentra TIC, lo tecnológico, el software y la IA', () => {
+      const result = codes('tecnología');
+      expect(result.slice(0, 2).sort()).toEqual(
+        ['ict_classroom_integration', 'it_project_management'].sort(),
+      );
+      expect(result).toEqual(
+        expect.arrayContaining(['generative_ai_learning_content', 'nestjs']),
+      );
+      expect(result).not.toContain('video_editing');
+    });
+
+    it('«innovación» encuentra «innovación pedagógica»', () => {
+      expect(codes('innovación')).toEqual(['active_learning_methodologies']);
     });
   });
 

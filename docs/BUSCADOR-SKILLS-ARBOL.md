@@ -159,7 +159,40 @@ Antes, `q` se buscaba como una sola cadena dentro del nombre o el código. Por e
   - **Solo amplía la consulta.** No fusiona skills ni crea equivalencias entre identidades MC1; es la decisión aprobada el 7-dic-2026.
   - Para cambiarlo hay que subir `SKILL_LEXICON_VERSION` y revisar el conjunto de referencia.
 - **Conjunto de referencia para QA:** `competency-tree/competency-tree-skill-search.spec.ts`. Cubre IA, AI, inteligencia artificial, desarrollo, programación, diseño, diseño ux/ui, experiencia de usuario, educación, docencia y datos, sobre un catálogo sintético con especialidades y dominios reales de MC1.
-- **Pendiente:** calibrar el léxico con el catálogo real, porque las 544 skills de producción aún no se han revisado con estas reglas.
+#### Calibración con el catálogo real (7-dic-2026, léxico `2026-12-07.2`)
+
+La extracción la autorizó el usuario.
+- **Garantías.**
+  - Se hizo con una sola conexión a `core-database`, con `default_transaction_read_only=on` verificado y en una transacción `READ ONLY`.
+  - Solo se extrajeron agregados: dominio, especialidad, código, variantes de nombre y número de personas.
+  - El catálogo y los scripts están **fuera del repositorio**, en `_integracion/datos-reales-skills/`.
+- **Universo.** 146 perfiles, 0 inválidos, 544 skills, 50 especialidades y 13 dominios. Es igual que en la fase 4.
+
+Resultados por consulta (número de sugerencias, antes → ahora):
+
+| Consulta | Antes | Ahora | Observación |
+|---|---|---|---|
+| IA | 118 | 6 | Antes era ruido (exper**ia**, soc**ia**l…). Ahora salen las 6 skills de IA del catálogo, todas. |
+| AI / inteligencia artificial | 18 / 1 | 6 / 6 | Mismo conjunto que «IA» |
+| diseño ux/ui | 0 | 3 | Todas de «Diseño UX / producto» |
+| desarrollo web | 0 | 3 | Frontend |
+| desarrollo | 16 | 48 | Primero lo literal, después Backend y Frontend |
+| programación | 3 | 24 | Programación académica y software, sin «desarrollo profesional» |
+| educación | 3 | 208 | Todo el dominio Educación; primero lo literal |
+| pedagogía | 0 | 20 | Antes de calibrar, 208 |
+| tecnología | 0 | 35 | Proyectos tecnológicos, TIC, software, LMS e IA |
+| diseño gráfico | 2 | 27 | |
+| video / audiovisual | 5 / 10 | 31 / 31 | |
+| marketing | 1 | 11 | |
+
+**Ajustes de la calibración.**
+- «pedagogía» tiene ahora su propia entrada.
+- Nuevas entradas para «tecnología» (con TIC e ICT) e «innovación».
+
+**Límites conocidos.**
+- «ux» incluye «Experiencia del Usuario», de atención al cliente, por debajo de las de diseño.
+- «TIC» encuentra por el código una skill de soporte (`ticket…`) en cuarto lugar.
+- **Las herramientas (React, Python, Figma, Excel, Power BI) no son skills en MC1:** viven en `fields[].tools` y hoy no se pueden buscar. Por eso «power bi» da 0.
 
 ### `GET /api/org-chart/competency-tree-search`
 

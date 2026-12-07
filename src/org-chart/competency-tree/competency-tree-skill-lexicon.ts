@@ -15,7 +15,7 @@
  * normalizan al cargar. Cambiar el léxico exige subir `SKILL_LEXICON_VERSION`
  * y revisar el conjunto de referencia (`competency-tree-skill-search.spec.ts`).
  */
-export const SKILL_LEXICON_VERSION = '2026-12-07.1';
+export const SKILL_LEXICON_VERSION = '2026-12-07.2';
 
 export type SkillLexiconEntry = {
   id: string;
@@ -25,6 +25,27 @@ export type SkillLexiconEntry = {
 
 export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
   // Tecnología.
+  {
+    id: 'tecnologia',
+    terms: [
+      'tecnología',
+      'tecnologías',
+      'tecnológico',
+      'tecnológica',
+      'tecnológicos',
+      'tecnológicas',
+      'technology',
+      'technologies',
+      'TIC',
+      'TICs',
+      'ICT',
+    ],
+    related: ['software', 'inteligencia artificial', 'IA', 'LMS', 'e-learning'],
+  },
+  {
+    id: 'innovacion',
+    terms: ['innovación', 'innovation', 'innovador', 'innovadora'],
+  },
   {
     id: 'ia',
     terms: ['IA', 'AI', 'inteligencia artificial', 'artificial intelligence'],
@@ -229,18 +250,12 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
   // Educación.
   {
     id: 'educacion',
-    terms: [
-      'educación',
-      'education',
-      'educativo',
-      'educativa',
-      'educational',
+    terms: ['educación', 'education', 'educativo', 'educativa', 'educational'],
+    related: [
       'pedagogía',
-      'pedagogy',
       'pedagógico',
       'pedagógica',
-    ],
-    related: [
+      'pedagogy',
       'docencia',
       'teaching',
       'enseñanza',
@@ -259,6 +274,12 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'e-learning',
       'LMS',
     ],
+  },
+  // Calibrado con el catálogo real: «pedagogía» como equivalente de
+  // «educación» traía 208 de 544 skills; ahora es su propia entrada.
+  {
+    id: 'pedagogia',
+    terms: ['pedagogía', 'pedagógico', 'pedagógica', 'pedagogy', 'pedagogical'],
   },
   {
     id: 'docencia',
