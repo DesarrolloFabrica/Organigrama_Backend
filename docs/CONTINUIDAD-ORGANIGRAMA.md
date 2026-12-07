@@ -4,6 +4,16 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 7-dic-2026 (tarde): hoja de vida desde Planta Activa de Orbit, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción verificada en Cloud Run el 7-dic-2026:**
+>   - backend `organigrama-backend-robusto-b1cfdaf` (`b1cfdaf`, rama `feat/cv-orbit-planta-20261207`, sobre `ec21a9d`) al 100 %, etiqueta `hoja-vida`;
+>   - frontend `organigrama-frontend-robusto-c677f63` al 100 %, etiqueta `skills` (sin cambios).
+> - **Qué cambió:** `GET /api/org-chart/person/:id/cv` usa primero `organigrama.person_cv` y, si no hay, `core.person.cv_url` (el enlace que Orbit administra en Planta Activa). Misma política de visibilidad que la ficha completa. Personas activas con hoja de vida visible: 159 → 1.156.
+> - **MC1 no cambia:** sigue leyendo solo `person_cv`. Los enlaces de Orbit no se copiaron a `person_cv`.
+> - **Frontend pendiente (opcional):** `feat/cv-orbit-planta-20261207` (`79178a6`) solo cambia la descripción del botón según el origen. Sin desplegar.
+> - **Validación:** QA con `test/qa/cv-orbit/12_cv_url_orbit.sql` (admin, control negativo y la propia persona); revisión etiquetada con 7 fotos indexadas, dev-login 404, salud 200 y 401 sin sesión; configuración idéntica a `8dcd9b2`.
+> - **Reversión:** `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-8dcd9b2=100` (etiqueta `retiro`). No hay cambios de base de datos que revertir.
+
 > **Actualización del 7-dic-2026: retiro de Proyección Social y Desarrollo Profesional, EN PRODUCCIÓN.** Esta nota prevalece sobre la del 6-dic.
 > - **Producción verificada en Cloud Run el 7-dic-2026:**
 >   - backend `organigrama-backend-robusto-8dcd9b2` (`8dcd9b2e2dddc291aff2bc88fb27090af5a0bc04`, rama `release/retiro-coordinaciones-20261207`) al 100 %, etiqueta `retiro`;
