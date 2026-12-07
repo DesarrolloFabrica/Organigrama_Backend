@@ -134,6 +134,8 @@ Respuesta:
 - `authorizedUniverseTotal`;
 - `domains[]` y `specialties[]`: facetas con su conteo;
 - `skills[]`: `{ key, domain{code,label}, specialty{code,label}, skill{code,label}, count, ambiguousLabel, match[] }`. `match[]` tiene un elemento por término: `{ term, field: 'skill'|'skillCode'|'specialty'|'domain', via }`, con `via` = forma del léxico o `null` si coincidió lo escrito;
+- `contexts[]` (máximo 5): especialidades y dominios cuyo nombre o código coincide con `q`: `{ key, kind: 'domain'|'specialty', domain, specialty|null, count, match[] }`. `key` es `DOMINIO` o `DOMINIO|ESPECIALIDAD`; `count`, personas del universo autorizado con ese contexto;
+- `term`: `{ text, skillCount, peopleCount }` o `null`. Solo aparece si `q` coincide con **2 o más** skills. Se calcula sobre todo el catálogo autorizado, no sobre las `limit` primeras;
 - `totalSkills`.
 
 El orden es: puntuación, después número de personas y luego etiqueta.
@@ -198,7 +200,9 @@ Resultados por consulta (número de sugerencias, antes → ahora):
 
 | Parámetro | Uso |
 |---|---|
-| `skills` | Claves `DOMINIO\|ESPECIALIDAD\|skill`, repetidas o separadas por comas. Máximo 12. |
+| `skills` | Claves `DOMINIO\|ESPECIALIDAD\|skill`, repetidas o separadas por comas. |
+| `contexts` | Especialidades o dominios elegidos como criterio: `DOMINIO` o `DOMINIO\|ESPECIALIDAD`, repetidos o separados por comas. |
+| `terms` | Términos de búsqueda general, **repetidos** (una coma no los separa: «diseño, ux» es un solo término). Mínimo 2 caracteres. |
 | `domain`, `specialty` | Filtro avanzado opcional. |
 | `q` | Nombre: todas las palabras, sin tildes, mínimo 2 caracteres. |
 | `page`, `pageSize` | `pageSize` vale 50 por defecto y como máximo. |
@@ -208,14 +212,14 @@ Respuesta:
 | Campo | Contenido |
 |---|---|
 | `active` | `false` sin criterios. En ese caso no se lee MC1. |
-| `selectedCriteria` | Skills, dominio y especialidad reconocidos, con sus etiquetas. |
-| `warnings[]` | `SKILL_KEY_INVALID`, `SKILL_INVALID`, `TOO_MANY_SKILLS`, `DOMAIN_INVALID`, `SPECIALTY_*`. Lo inválido se retira y se avisa; nunca se reinterpreta. |
+| `selectedCriteria` | Skills, contextos (`{ key, domain, specialty\|null }`), términos (`{ text, skillCount, skills[] }`, hasta 30 skills listadas), dominio y especialidad reconocidos, con sus etiquetas. |
+| `warnings[]` | `SKILL_KEY_INVALID`, `SKILL_INVALID`, `TOO_MANY_SKILLS`, `CONTEXT_INVALID`, `TERM_EMPTY`, `TOO_MANY_CRITERIA`, `DOMAIN_INVALID`, `SPECIALTY_*`. Lo inválido se retira y se avisa; nunca se reinterpreta. Un término sin skills **no** se retira: deja el resultado en 0 y avisa `TERM_EMPTY`. |
 | `authorizedUniverseTotal` | Perfiles publicados que el usuario puede evaluar. |
 | `total`, `locatedTotal`, `unlocatedTotal` | Personas **distintas** que coinciden, en todas las páginas. |
 | `matches[]` | `{ personId, nodeKeys[] }` de **todas** las coincidencias ubicadas. Sirve para las marcas del árbol. |
 | `branches` | `{ nodeKey: n }`: personas distintas por debajo de cada nodo. |
 | `coordinations[]` | Conteo por coordinación, más el grupo «sin posición vigente». |
-| `people[]` | Solo la página pedida: `{ personId, displayName, jobTitle, matchedSkills[], group, locations[], locationsTruncated }`. |
+| `people[]` | Solo la página pedida: `{ personId, displayName, jobTitle, matchedSkills[], matchedTerms[], group, locations[], locationsTruncated }`. `matchedTerms[]` es `{ text, skills[] (hasta 3), total }`: qué skills del término tiene la persona. |
 | `pagination` | `page`, `pageSize`, `totalPages`. |
 
 No incluye correos, teléfonos, porcentajes ni niveles: solo las skills que coincidieron.
@@ -234,6 +238,13 @@ No incluye correos, teléfonos, porcentajes ni niveles: solo las skills que coin
    - La persona debe cumplir **todos** los grupos.
    - Ejemplo: React (Ingeniería frontend) Y Comunicación efectiva (Gestión de proyectos) exige ambas, cada una en su propio contexto.
 4. **Filtro avanzado.** Dominio solo, o dominio + especialidad, añade la condición de tener ese contexto con al menos una skill. Es la misma regla del explorador.
+4b. **Especialidad o dominio como criterio** (`contexts`, 7-dic-2026). Cada uno exige tener ese contexto con al menos una skill, igual que el filtro avanzado, pero se pueden elegir varios y se combinan con AND. Las claves se validan contra la taxonomía MC1 (`FIELD_BY_CODE`, `SPECIALTY_BY_CODE` y su dominio padre); una clave desconocida se retira con `CONTEXT_INVALID`.
+4c. **Término de búsqueda general** (`terms`, 7-dic-2026). Pensado para el director: «IA», «diseño ux/ui», «educación».
+   - El término se resuelve con el mismo comparador del autocompletado (léxico incluido) sobre el catálogo **autorizado**, en el momento de la consulta.
+   - La persona cumple el término si tiene **cualquiera** de esas skills (OR dentro del término).
+   - Entre términos, skills y contextos sigue siendo AND.
+   - No es una equivalencia entre skills: el término no se guarda resuelto, y la lista de skills que cubre se muestra en `selectedCriteria.terms` y en cada persona (`matchedTerms`).
+4d. **Tope común.** Skills + contextos + términos suman como máximo 12 (`MAX_TREE_CRITERIA`). Se conservan en ese orden y lo excedente se retira con `TOO_MANY_CRITERIA` (las skills excedentes siguen avisando `TOO_MANY_SKILLS`).
 5. **Nombre + skills.** Las palabras de `q` deben aparecer todas en el nombre. Se combinan con AND con las skills.
 6. **Universo.** Solo cuentan los perfiles MC1 **publicados**, activos y vigentes de personas activas.
    - Quien no tiene perfil publicado **no se evalúa**: no es «quien carece de la skill».
@@ -277,6 +288,8 @@ Se aplica la misma regla del explorador: autorización, coincidencia, conteos y 
 - `src/org-chart/competency-tree/competency-tree-search.rules.ts` y `.rules.spec.ts`
 - `src/org-chart/competency-tree/competency-tree-search.service.ts` y `.service.spec.ts`
 - `src/org-chart/competency-tree/competency-tree-search.http.spec.ts`
+- `src/org-chart/competency-tree/competency-tree-skill-search.ts` y `.spec.ts` (comparador, 7-dic-2026)
+- `src/org-chart/competency-tree/competency-tree-skill-lexicon.ts` (léxico versionado, 7-dic-2026)
 - `src/org-chart/dto/competency-tree-search.response.dto.ts`
 - `test/qa/skills-tree/11_perfiles_skills_arbol.sql` y `README.md`
 - `docs/BUSCADOR-SKILLS-ARBOL.md`
@@ -310,6 +323,11 @@ Se aplica la misma regla del explorador: autorización, coincidencia, conteos y 
 - `competency-tree-search.http.spec.ts`: 401, parámetros, plan de versión y que la ruta del explorador no cambie;
 - `org-chart-person-location.service.spec.ts`: `locatePeople` lee en lote y devuelve las mismas rutas que `locatePerson`.
 
+**Calidad de búsqueda, términos y contextos (7-dic-2026).** `npx jest src/org-chart/competency-tree`: 84 pruebas; `npx jest src/org-chart`: 788 en verde (43 omitidas, de base de datos, como antes).
+- `competency-tree-skill-search.spec.ts`: conjunto de referencia del comparador y del léxico.
+- `competency-tree-search.service.spec.ts`, bloque «criterios de contexto y de término»: OR dentro del término, AND con skills y contextos, `TERM_EMPTY`, `CONTEXT_INVALID`, tope común y permisos del término.
+- `competency-tree-search.http.spec.ts`: `contexts` y `terms` repetidos; un término con coma no se parte.
+
 **Verificaciones estáticas.**
 - `tsconfig.build.json` compila sin errores.
 - ESLint: los archivos nuevos y modificados no tienen errores.
@@ -325,7 +343,9 @@ Se aplica la misma regla del explorador: autorización, coincidencia, conteos y 
 - **AND entre contextos.** Extiende el explorador, que exige elegir un único contexto.
   - Si el negocio prefiere otra semántica, por ejemplo «cualquiera de», el cambio queda aislado en `groupSkillsByContext` y en el filtro del servicio.
 - **`unlocatedTotal`.** Las personas con perfil y sin posición vigente cuentan en el total y en la lista, pero no tienen marca en el árbol.
-- **Hasta 12 skills por búsqueda.** Las excedentes se retiran con un aviso.
+- **Hasta 12 criterios por búsqueda** (skills, contextos y términos juntos). Los excedentes se retiran con un aviso.
+- **Un término cambia con el catálogo.** Se resuelve en cada consulta: si se publica un perfil con una skill nueva que coincide, el término la incluye. Es lo esperado para una búsqueda general; quien necesite un conjunto fijo debe elegir las skills una a una.
+- **Un término amplio puede cubrir muchas skills** (por ejemplo «educación» cubre todo el dominio). El autocompletado muestra cuántas antes de elegirlo y el chip permite ver la lista.
 
 ## 10. Entorno local aislado
 
@@ -334,3 +354,8 @@ Es el mismo de la fase 1 (`docs/LOCALIZACION-PERSONAS-ARBOL.md` §7): frontend e
 - Hay que aplicar además `test/qa/skills-tree/11_perfiles_skills_arbol.sql`; ver su `README.md`.
 - Tras recompilar el backend (`npx nest build`), hay que reiniciar el proceso que escucha en 3063.
 - Antes de reiniciar, compruebe que el puerto es de este entorno y no del PDF.
+
+**Armado alternativo (7-dic-2026).** Si `organigrama-qa-exports` ya no existe, se puede partir de otra base QA sintética que tenga los seeds 01–08 (por ejemplo `organigrama-qa-vacantes`) sin modificarla:
+1. `pg_dump -Fc` de esa base y `pg_restore` en un contenedor nuevo (`organigrama-qa-skills`, puerto 5438).
+2. Aplicar `00` (la marca QA no viaja en el volcado), `09` si falta (11 necesita a 900174), `10` y `11`.
+3. Arrancar `dist/main.js` **desde la raíz del worktree** (los catálogos MC1 se buscan relativos al directorio de trabajo), con las variables QA en el entorno del proceso y sin `.env` en el worktree.
