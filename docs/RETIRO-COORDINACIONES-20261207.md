@@ -107,6 +107,17 @@ versionamiento.
    - con `desarrollofabrica`, el selector muestra «Histórico diciembre 2026
      (histórico)» con las dos coordinaciones.
 
+### Ejecución en producción (7-dic-2026)
+
+| Paso | Resultado |
+|---|---|
+| Ensayo de solo lectura previo | Sin cambios: 1573 aristas, 44 activos (PRACTICAS 31, PROYECCION SOCIAL 13), 0 fuera de las ramas |
+| Backend | `organigrama-backend-robusto-8dcd9b2` creado sin tráfico. Configuración idéntica a `robusto-1203c1a` salvo la imagen. Log `Fotos locales indexadas: 7`. Sin sesión: health 200, foto/exportadores/versiones 401, dev-login 404. Luego al 100 % |
+| 042 | Versión `historico-diciembre-2026`, id 7: 1573 aristas, 17 overrides por persona, 0 por arista, 31 hijos por posición |
+| 043 | 2 supresiones DRAFT |
+| Activación | 2 supresiones ACTIVE, 44 personas activas fuera del mapa |
+| Verificación SQL | Vigente sin `1082→1193` ni `1082→1352`; histórico con las dos; sin overrides de Planta en las cabezas |
+
 **Reversión:** `retire.sql` con el mismo lote y un `-v reason`. Las
 coordinaciones vuelven en ≤ ~25 s. La versión histórica se conserva.
 

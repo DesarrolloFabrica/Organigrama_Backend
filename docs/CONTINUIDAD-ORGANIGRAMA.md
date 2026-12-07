@@ -4,11 +4,15 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
-> **Actualización del 7-dic-2026: retiro de Proyección Social y Desarrollo Profesional.**
-> - Está en la rama `feat/retiro-coordinaciones-20261207` (backend, sobre `integracion/pdf-skills-20261206`).
-> - Sin desplegar y sin migraciones en producción.
-> - Validado en SQL aislado y en la API de QA sintético.
-> - Procedimiento y autorizaciones pendientes en `docs/RETIRO-COORDINACIONES-20261207.md`.
+> **Actualización del 7-dic-2026: retiro de Proyección Social y Desarrollo Profesional, EN PRODUCCIÓN.** Esta nota prevalece sobre la del 6-dic.
+> - **Producción verificada en Cloud Run el 7-dic-2026:**
+>   - backend `organigrama-backend-robusto-8dcd9b2` (`8dcd9b2e2dddc291aff2bc88fb27090af5a0bc04`, rama `release/retiro-coordinaciones-20261207`) al 100 %, etiqueta `retiro`;
+>   - frontend `organigrama-frontend-robusto-c677f63` al 100 %, etiqueta `skills` (sin cambios).
+> - La nota del 6-dic quedó desactualizada: antes de este despliegue ya corrían `robusto-1203c1a` / `robusto-c677f63`, es decir, `integracion/pdf-skills-20261206` con el buscador de skills.
+> - **Reversión del código:** `robusto-1203c1a` (etiqueta `skills`). Para devolver las coordinaciones basta `retire.sql` con el lote; ver `docs/RETIRO-COORDINACIONES-20261207.md`.
+> - **Base de producción:** 042 aplicada (histórico `historico-diciembre-2026`, id 7, 1573 aristas) y 043 aplicada. Lote `retiro-proyeccion-social-desarrollo-profesional-2026-12` ACTIVE, con 44 personas activas fuera del mapa.
+> - El despliegue usó el procedimiento anterior a la fase 8F.2, porque la cuenta dedicada `organigrama-backend@` y sus secretos aún no existen. Producción sigue con la cuenta compartida. La 8F.2 (`seguridad/cuenta-dedicada-8f2`) sigue pendiente.
+> - La rama `feat/retiro-coordinaciones-20261207` es el mismo cambio, rebasado sobre la 8F.2; no es lo desplegado.
 
 > **Actualización del 6-dic-2026 (fase 7A).** Esta sección prevalece sobre las líneas siguientes donde las contradiga.
 >
