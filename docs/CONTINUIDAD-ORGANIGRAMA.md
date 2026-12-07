@@ -4,6 +4,12 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 7-dic-2026: retiro de Proyección Social y Desarrollo Profesional.**
+> - Está en la rama `feat/retiro-coordinaciones-20261207` (backend, sobre `integracion/pdf-skills-20261206`).
+> - Sin desplegar y sin migraciones en producción.
+> - Validado en SQL aislado y en la API de QA sintético.
+> - Procedimiento y autorizaciones pendientes en `docs/RETIRO-COORDINACIONES-20261207.md`.
+
 > **Actualización del 6-dic-2026 (fase 7A).** Esta sección prevalece sobre las líneas siguientes donde las contradiga.
 >
 > - **Producción con el exportador PDF publicado** (6-dic-2026, 10:49):
