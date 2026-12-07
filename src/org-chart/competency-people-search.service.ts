@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { PROFESSIONAL_FIELDS } from '../mc-pipeline/catalog/professional-fields';
@@ -19,6 +19,7 @@ import type {
 import type { OrgViewerContext } from './org-viewer-context';
 import { viewerHasGlobalReadAccess } from './org-viewer-context';
 import { OrgChartVisibilityService } from './org-chart-visibility.service';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { PhotoUrlBuilder } from './photos/photo-url.builder';
 
 type SearchInput = {
@@ -73,6 +74,8 @@ export class CompetencyPeopleSearchService {
     private readonly dataSource: DataSource,
     private readonly visibilityService: OrgChartVisibilityService,
     private readonly photoUrlBuilder: PhotoUrlBuilder,
+    @Optional()
+    private readonly hiddenBranch?: OrgChartHiddenBranchService,
   ) {}
 
   async search(
@@ -173,7 +176,15 @@ export class CompetencyPeopleSearchService {
       hasGlobalAccess,
       versionId,
     );
-    return this.toSearchableProfiles(rows);
+    // Coordinaciones retiradas del mapa vigente: fuera del universo de búsqueda.
+    const hidden = this.hiddenBranch
+      ? await this.hiddenBranch.getHiddenPersonIds(versionId)
+      : null;
+    const visibleRows =
+      hidden && hidden.size > 0
+        ? rows.filter((row) => !hidden.has(String(row.person_id ?? '').trim()))
+        : rows;
+    return this.toSearchableProfiles(visibleRows);
   }
 
   private async getAllowedPersonIds(

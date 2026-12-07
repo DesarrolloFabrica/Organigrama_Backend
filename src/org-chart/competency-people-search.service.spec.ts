@@ -3,6 +3,7 @@ import type { Mc1PersonCompetenciesPresentationDto } from '../mc-pipeline/person
 import { CompetencyPeopleSearchService } from './competency-people-search.service';
 import type { OrgViewerContext } from './org-viewer-context';
 import type { OrgChartVisibilityService } from './org-chart-visibility.service';
+import type { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import type { PhotoUrlBuilder } from './photos/photo-url.builder';
 
 type Field = Mc1PersonCompetenciesPresentationDto['fields'][number];
@@ -113,6 +114,30 @@ describe('CompetencyPeopleSearchService', () => {
     dataSource.query.mockResolvedValue(rows);
     return service.search(viewer, 'version-1', input);
   };
+
+  it('excludes people of a branch retired from the current map (hidden branch)', async () => {
+    const hiddenBranch = {
+      getHiddenPersonIds: jest.fn().mockResolvedValue(new Set(['2'])),
+    };
+    const withHidden = new CompetencyPeopleSearchService(
+      dataSource as unknown as DataSource,
+      visibility as unknown as OrgChartVisibilityService,
+      photoUrlBuilder as unknown as PhotoUrlBuilder,
+      hiddenBranch as unknown as OrgChartHiddenBranchService,
+    );
+    dataSource.query.mockResolvedValue([
+      row('1', 'Ana', [softwareFrontend('PRIMARY')]),
+      row('2', 'Beto', [softwareFrontend('PRIMARY')]),
+    ]);
+
+    const profiles = await withHidden.loadAuthorizedProfiles(
+      globalViewer,
+      'version-1',
+    );
+
+    expect(profiles.map((profile) => profile.personId)).toEqual(['1']);
+    expect(hiddenBranch.getHiddenPersonIds).toHaveBeenCalledWith('version-1');
+  });
 
   it('returns initial metadata with only present domains and distinct-person counts', async () => {
     const result = await search([

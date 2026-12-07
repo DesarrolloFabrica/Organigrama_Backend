@@ -4,10 +4,12 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, ILike, Repository } from 'typeorm';
+import { DataSource, EntityManager, ILike, In, Not, Repository } from 'typeorm';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { Role } from '../catalogs/entities/role.entity';
 import { Hierarchy } from '../catalogs/entities/hierarchy.entity';
 import { Area } from '../catalogs/entities/area.entity';
@@ -204,6 +206,8 @@ export class OrgChartService {
     private readonly profileService: ProfileService,
     private readonly visibility: OrgChartVisibilityService,
     private readonly workforceEvents: OrgChartWorkforceEventsService,
+    @Optional()
+    private readonly hiddenBranch?: OrgChartHiddenBranchService,
   ) {}
 
   private nodeCacheKey(
@@ -964,12 +968,18 @@ export class OrgChartService {
     }
 
     const pattern = `%${term}%`;
+    // Coordinaciones retiradas del mapa vigente: tampoco se encuentran aquí.
+    const hidden = this.hiddenBranch
+      ? await this.hiddenBranch.getHiddenPersonIds(versionId)
+      : new Set<string>();
+    const visible =
+      hidden.size > 0 ? { id: Not(In([...hidden])) } : ({} as const);
     const matches = await this.persons.find({
       where: [
-        { is_active: true, full_name: ILike(pattern) },
-        { is_active: true, email: ILike(pattern) },
-        { is_active: true, edu_email: ILike(pattern) },
-        { is_active: true, document: ILike(pattern) },
+        { ...visible, is_active: true, full_name: ILike(pattern) },
+        { ...visible, is_active: true, email: ILike(pattern) },
+        { ...visible, is_active: true, edu_email: ILike(pattern) },
+        { ...visible, is_active: true, document: ILike(pattern) },
       ],
       take: 20,
       order: { id: 'ASC' },

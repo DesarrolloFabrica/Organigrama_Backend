@@ -2,11 +2,13 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { PersonPermissionService } from '../permissions/person-permission.service';
 import type { OrgViewerContext } from './org-viewer-context';
 import {
@@ -243,6 +245,8 @@ export class OrgChartDirectoryExportService {
     private readonly permissionService: PersonPermissionService,
     private readonly audit: OrgChartDirectoryExportAuditService,
     private readonly pdfExport: OrgChartPdfExportService,
+    @Optional()
+    private readonly hiddenBranch?: OrgChartHiddenBranchService,
   ) {}
 
   /**
@@ -719,10 +723,26 @@ export class OrgChartDirectoryExportService {
       () =>
         this.inReadOnlySnapshot(async (manager) => {
           const { sql, overlayIds } = directorySql();
-          const rows = await manager.query<DirectoryQueryRow[]>(
+          const allRows = await manager.query<DirectoryQueryRow[]>(
             sql,
             withOverlayQueryParams([versionId], overlayIds),
           );
+          // Coordinaciones retiradas del mapa vigente (supresión ACTIVE): ni
+          // sus personas ni las ubicaciones bajo ellas salen en el archivo.
+          // Misma instantánea que el directorio.
+          const hidden = this.hiddenBranch
+            ? await this.hiddenBranch.getHiddenPersonIds(versionId, {
+                manager,
+              })
+            : null;
+          const rows =
+            hidden && hidden.size > 0
+              ? allRows.filter(
+                  (row) =>
+                    !hidden.has(text(row.person_id)) &&
+                    (row.boss_id == null || !hidden.has(text(row.boss_id))),
+                )
+              : allRows;
           // Sin las cachés del mapa: overrides leídos en esta misma instantánea.
           const roleOverrides =
             await this.orgChartService.getRoleNameOverridesForVersion(
