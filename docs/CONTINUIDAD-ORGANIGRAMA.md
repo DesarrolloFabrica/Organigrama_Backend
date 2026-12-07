@@ -4,6 +4,13 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 7-dic-2026 (noche, 2): colores por área en el panel de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción verificada en Cloud Run el 7-dic-2026:** frontend `organigrama-frontend-robusto-b5cdd2e` (`b5cdd2e`, rama `feat/skills-busqueda-20261207`, sobre `817fcee`) al 100 %, etiqueta `colores-area`; imagen `organigrama-frontend:robusto-b5cdd2e` (`sha256:a49c1f1d…`). Backend sin cambios: `organigrama-backend-robusto-69dd6b9`.
+> - **Qué cambió:** los 14 dominios MC1 se agrupan en 6 áreas con color y forma propios en los chips y el autocompletado; botón «Colores por área» con la leyenda; panel de 22 a 27rem con tipografía mayor. Solo visual. Detalle en el `docs/BUSCADOR-SKILLS-ARBOL.md` del frontend.
+> - **Validación:** vitest 298; E2E 47/47 en QA; revisión de la interfaz con la copia local de producción (`_integracion/local-produccion`); revisión etiquetada con configuración idéntica a `817fcee` y bundle con la API de producción.
+> - **Base para los próximos despliegues del frontend:** debe contener `b5cdd2e`.
+> - **Reversión:** `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-817fcee=100` (etiqueta `busqueda-general`). Es compatible con el backend actual.
+
 > **Actualización del 7-dic-2026 (noche): calidad de búsqueda y búsqueda general del buscador de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción verificada en Cloud Run el 7-dic-2026:**
 >   - backend `organigrama-backend-robusto-69dd6b9` (`69dd6b9`, rama `feat/skills-busqueda-20261207`, sobre `b1cfdaf` + `7749233`) al 100 %, etiqueta `busqueda-general`;
