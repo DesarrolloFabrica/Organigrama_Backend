@@ -4,6 +4,15 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 7-dic-2026 (noche): calidad de búsqueda y búsqueda general del buscador de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción verificada en Cloud Run el 7-dic-2026:**
+>   - backend `organigrama-backend-robusto-69dd6b9` (`69dd6b9`, rama `feat/skills-busqueda-20261207`, sobre `b1cfdaf` + `7749233`) al 100 %, etiqueta `busqueda-general`;
+>   - frontend `organigrama-frontend-robusto-817fcee` (`817fcee`, rama `feat/skills-busqueda-20261207`, sobre `c677f63`) al 100 %, etiqueta `busqueda-general`. Imagen `organigrama-frontend:robusto-817fcee` (`sha256:0ed9cc1d…`).
+> - **Qué cambió:** comparación por términos y léxico versionado (`2026-12-07.2`) en el autocompletado; criterios `contexts` (especialidad o dominio) y `terms` («todas las skills con…») en `competency-tree-search`. Detalle en `docs/BUSCADOR-SKILLS-ARBOL.md`. Sin migraciones.
+> - **Validación:** jest 788 (src/org-chart); vitest 293; E2E `localizar-persona-arbol` + `skills-arbol` 46/46 dos veces en QA; revisiones etiquetadas con configuración idéntica a `b1cfdaf` / `c677f63`, 7 fotos indexadas, dev-login 404, salud 200 y 401 sin sesión.
+> - **Base para los próximos despliegues:** cualquier rama que se despliegue debe contener `69dd6b9` (backend) y `817fcee` (frontend). En particular, el frontend pendiente de `feat/cv-orbit-planta-20261207` (`79178a6`) parte de `c677f63`: desplegarlo tal cual retiraría el buscador nuevo.
+> - **Reversión:** `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-b1cfdaf=100` (etiqueta `hoja-vida`) y `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-c677f63=100` (etiqueta `skills`). Se puede revertir solo el frontend (el backend nuevo acepta el anterior); si se revierte el backend, hay que revertir también el frontend, porque el backend anterior ignora `contexts` y `terms`. No hay cambios de base de datos que revertir.
+
 > **Actualización del 7-dic-2026 (tarde): hoja de vida desde Planta Activa de Orbit, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción verificada en Cloud Run el 7-dic-2026:**
 >   - backend `organigrama-backend-robusto-b1cfdaf` (`b1cfdaf`, rama `feat/cv-orbit-planta-20261207`, sobre `ec21a9d`) al 100 %, etiqueta `hoja-vida`;
