@@ -484,6 +484,21 @@ describe('CompetencyTreeSearchService', () => {
       expect(typed.skills.map((s) => s.key)).toEqual([TS]);
     });
 
+    it('dice por qué coincide cada opción y cómo interpretó la consulta', async () => {
+      const res = await service.skillCatalog(admin, 'v1', { q: 'frontend' });
+      expect(res.query.terms).toEqual([
+        expect.objectContaining({ text: 'frontend' }),
+      ]);
+      expect(res.query.lexiconVersion).toEqual(expect.any(String));
+      const react = res.skills.find((s) => s.key === REACT);
+      expect(react?.match).toEqual([
+        { term: 'frontend', field: 'specialty', via: null },
+      ]);
+      expect(res.skills.map((s) => s.key)).not.toContain(NEST);
+      const all = await service.skillCatalog(admin, 'v1', {});
+      expect(all.skills.every((s) => s.match.length === 0)).toBe(true);
+    });
+
     it('marca los nombres repetidos en otra especialidad con su contexto', async () => {
       const res = await service.skillCatalog(admin, 'v1', {
         q: 'documentación',

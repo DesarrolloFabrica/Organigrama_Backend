@@ -44,6 +44,12 @@ import {
   type LocatedMatch,
   type SkillIdentity,
 } from './competency-tree-search.rules';
+import {
+  describeSkillQuery,
+  indexSkillDocument,
+  parseSkillQuery,
+  scoreSkillDocument,
+} from './competency-tree-skill-search';
 
 export type CompetencyTreeSearchInput = {
   skills?: string | string[] | null;
@@ -284,7 +290,7 @@ export class CompetencyTreeSearchService {
     const rawQ = String(input.q ?? '')
       .trim()
       .slice(0, 120);
-    const q = normalizeSearchText(rawQ);
+    const query = parseSkillQuery(rawQ);
     const limit = Math.min(
       toPositiveInteger(input.limit, SKILL_OPTIONS_DEFAULT),
       SKILL_OPTIONS_MAX,
@@ -309,44 +315,60 @@ export class CompetencyTreeSearchService {
     }
 
     const labelContexts = new Map<string, Set<string>>();
-    const options: CompetencyTreeSkillOptionDto[] = [];
+    const options: Array<{
+      option: CompetencyTreeSkillOptionDto;
+      names: string[];
+    }> = [];
     for (const entry of catalog.values()) {
       const ref = this.toSkillRef(entry);
       const normalized = normalizeSearchText(ref.skill.label);
       const contexts = labelContexts.get(normalized) ?? new Set<string>();
       contexts.add(`${entry.domainCode}|${entry.specialtyCode}`);
       labelContexts.set(normalized, contexts);
-      options.push({ ...ref, count: entry.people.size, ambiguousLabel: false });
+      options.push({
+        option: {
+          ...ref,
+          count: entry.people.size,
+          ambiguousLabel: false,
+          match: [],
+        },
+        names: entry.names,
+      });
     }
-    for (const option of options) {
+    for (const { option } of options) {
       option.ambiguousLabel =
         (labelContexts.get(normalizeSearchText(option.skill.label))?.size ??
           0) > 1;
     }
 
+    // Comparación por términos, en nombre, código, especialidad y dominio,
+    // con el léxico (`competency-tree-skill-search.ts`).
     const filtered = options
       .filter(
-        (option) =>
+        ({ option }) =>
           (!context.domainCode || option.domain.code === context.domainCode) &&
           (!context.specialtyCode ||
             option.specialty.code === context.specialtyCode),
       )
-      .map((option) => {
-        const label = normalizeSearchText(option.skill.label);
-        const code = normalizeSearchText(option.skill.code);
-        const rank = !q
-          ? 1
-          : label.startsWith(q)
-            ? 0
-            : label.includes(q) || code.includes(q)
-              ? 1
-              : -1;
-        return { option, rank };
+      .map(({ option, names }) => {
+        const result = scoreSkillDocument(
+          indexSkillDocument({
+            label: option.skill.label,
+            names,
+            skillCode: option.skill.code,
+            specialty: option.specialty,
+            domain: option.domain,
+          }),
+          query,
+        );
+        if (!result) return null;
+        option.match = result.matches;
+        return { option, score: result.score };
       })
-      .filter(({ rank }) => rank >= 0)
+      .filter((item): item is NonNullable<typeof item> => item !== null)
       .sort(
         (left, right) =>
-          left.rank - right.rank ||
+          right.score - left.score ||
           right.option.count - left.option.count ||
           compareNames(left.option.skill.label, right.option.skill.label) ||
           compareNames(left.option.key, right.option.key),
@@ -358,6 +380,8 @@ export class CompetencyTreeSearchService {
         q: rawQ || null,
         domainCode: context.domainCode,
         specialtyCode: context.specialtyCode,
+        terms: describeSkillQuery(query),
+        lexiconVersion: query.lexiconVersion,
       },
       authorizedUniverseTotal: profiles.length,
       domains: toFacet(domainPeople)

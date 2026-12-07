@@ -125,17 +125,41 @@ Autocompletado.
 
 | Parámetro | Uso |
 |---|---|
-| `q` | Texto. Ignora tildes y mayúsculas. Busca en la etiqueta y en el código. |
+| `q` | Texto. Se compara por términos (ver «Calidad de búsqueda» abajo). |
 | `domain`, `specialty` | Filtros avanzados opcionales. |
 | `limit` | 20 por defecto, máximo 50. |
 
 Respuesta:
+- `query`: `q`, `domainCode`, `specialtyCode`, `terms[]` (`{ text, alternatives[] }`: cómo se interpretó `q`) y `lexiconVersion`;
 - `authorizedUniverseTotal`;
 - `domains[]` y `specialties[]`: facetas con su conteo;
-- `skills[]`: `{ key, domain{code,label}, specialty{code,label}, skill{code,label}, count, ambiguousLabel }`;
+- `skills[]`: `{ key, domain{code,label}, specialty{code,label}, skill{code,label}, count, ambiguousLabel, match[] }`. `match[]` tiene un elemento por término: `{ term, field: 'skill'|'skillCode'|'specialty'|'domain', via }`, con `via` = forma del léxico o `null` si coincidió lo escrito;
 - `totalSkills`.
 
-El orden es: primero lo que empieza por `q`, después por número de personas y luego por etiqueta.
+El orden es: puntuación, después número de personas y luego etiqueta.
+
+#### Calidad de búsqueda (7-dic-2026)
+
+Antes, `q` se buscaba como una sola cadena dentro del nombre o el código. Por eso «IA» encontraba «soc**ia**l» o «exper**ia**», y «diseño ux/ui» no encontraba nada. Las reglas actuales están en `competency-tree/competency-tree-skill-search.ts`:
+
+- **Términos con AND, en cualquier orden.** «ux/ui» es un término con dos alternativas. Las palabras vacías («de», «y», «the») se ignoran.
+- **Por palabras.**
+  - Palabra exacta, incluido singular y plural.
+  - Inicio de palabra: desde 2 letras para lo escrito y desde 4 para las formas del léxico, así «BI» no encuentra «bienestar».
+  - Dentro de una palabra: solo lo escrito, con 4 letras o más, para que «script» siga encontrando «TypeScript».
+- **Campos y pesos.**
+  - Nombre de la skill (todas sus variantes publicadas): 1.
+  - Código en inglés: 0,8.
+  - Especialidad: 0,6.
+  - Dominio: 0,45.
+  - Por eso «diseño ux/ui» encuentra también las skills de la especialidad «Diseño UX / producto» aunque su nombre no lo diga.
+- **Léxico** (`competency-tree/competency-tree-skill-lexicon.ts`, versionado):
+  - `terms` son equivalentes, con peso 0,75.
+  - `related` son conceptos más específicos, en un solo sentido, con peso 0,6.
+  - **Solo amplía la consulta.** No fusiona skills ni crea equivalencias entre identidades MC1; es la decisión aprobada el 7-dic-2026.
+  - Para cambiarlo hay que subir `SKILL_LEXICON_VERSION` y revisar el conjunto de referencia.
+- **Conjunto de referencia para QA:** `competency-tree/competency-tree-skill-search.spec.ts`. Cubre IA, AI, inteligencia artificial, desarrollo, programación, diseño, diseño ux/ui, experiencia de usuario, educación, docencia y datos, sobre un catálogo sintético con especialidades y dominios reales de MC1.
+- **Pendiente:** calibrar el léxico con el catálogo real, porque las 544 skills de producción aún no se han revisado con estas reglas.
 
 ### `GET /api/org-chart/competency-tree-search`
 

@@ -112,11 +112,23 @@ export type CompetencyTreeSearchResponseDto = {
   pagination: { page: number; pageSize: number; totalPages: number };
 };
 
+/** Por qué una sugerencia coincidió con un término de la consulta. */
+export type CompetencyTreeSkillMatchDto = {
+  /** Término de la consulta, tal como se interpretó. */
+  term: string;
+  /** Dónde coincidió: nombre, código, especialidad o dominio de la skill. */
+  field: 'skill' | 'skillCode' | 'specialty' | 'domain';
+  /** Forma del léxico que coincidió; `null` si coincidió lo escrito. */
+  via: string | null;
+};
+
 export type CompetencyTreeSkillOptionDto = CompetencyTreeSkillRefDto & {
   /** Personas distintas del universo autorizado con esa skill. */
   count: number;
   /** El mismo nombre existe en otra especialidad o dominio. */
   ambiguousLabel: boolean;
+  /** Un elemento por término de la consulta; vacío sin consulta. */
+  match: CompetencyTreeSkillMatchDto[];
 };
 
 export type CompetencyTreeSkillCatalogResponseDto = {
@@ -124,6 +136,9 @@ export type CompetencyTreeSkillCatalogResponseDto = {
     q: string | null;
     domainCode: string | null;
     specialtyCode: string | null;
+    /** Cómo se interpretó `q`: términos (AND) y lo que añadió el léxico. */
+    terms: Array<{ text: string; alternatives: string[] }>;
+    lexiconVersion: string;
   };
   authorizedUniverseTotal: number;
   domains: Array<CompetencyTreeLabelDto & { count: number }>;

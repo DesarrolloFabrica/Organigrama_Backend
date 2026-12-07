@@ -1,0 +1,364 @@
+/**
+ * Léxico del buscador de skills (autocompletado del árbol).
+ *
+ * Decisión (7-dic-2026, aprobada por el usuario): el léxico solo AMPLÍA LA
+ * CONSULTA. No fusiona skills ni crea equivalencias entre identidades MC1:
+ * cada sugerencia sigue siendo una skill exacta `(dominio, especialidad,
+ * código)`, y la respuesta dice por qué coincidió (`match[].via`).
+ *
+ * - `terms`: formas equivalentes. Escribir cualquiera busca también las demás.
+ * - `related`: conceptos más específicos que se buscan al escribir una forma de
+ *   `terms`, con menos peso. Son de un solo sentido: escribir «machine
+ *   learning» no busca «IA».
+ *
+ * Las formas se escriben como las teclearía una persona (con tildes); se
+ * normalizan al cargar. Cambiar el léxico exige subir `SKILL_LEXICON_VERSION`
+ * y revisar el conjunto de referencia (`competency-tree-skill-search.spec.ts`).
+ */
+export const SKILL_LEXICON_VERSION = '2026-12-07.1';
+
+export type SkillLexiconEntry = {
+  id: string;
+  terms: string[];
+  related?: string[];
+};
+
+export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
+  // Tecnología.
+  {
+    id: 'ia',
+    terms: ['IA', 'AI', 'inteligencia artificial', 'artificial intelligence'],
+    related: [
+      'machine learning',
+      'aprendizaje automático',
+      'deep learning',
+      'aprendizaje profundo',
+      'IA generativa',
+      'generative AI',
+      'GenAI',
+      'LLM',
+      'GPT',
+      'ChatGPT',
+      'prompt',
+      'NLP',
+      'procesamiento de lenguaje natural',
+      'visión por computador',
+      'computer vision',
+      'chatbot',
+    ],
+  },
+  // «Desarrollo» es ambiguo (software o desarrollo profesional): busca la
+  // programación en un solo sentido; «programación» no busca «desarrollo».
+  {
+    id: 'desarrollo',
+    terms: ['desarrollo', 'development'],
+    related: [
+      'programación',
+      'programming',
+      'desarrollador',
+      'developer',
+      'software',
+      'frontend',
+      'backend',
+      'full stack',
+      'fullstack',
+      'móvil',
+      'mobile',
+      'DevOps',
+    ],
+  },
+  {
+    id: 'programacion',
+    terms: [
+      'programación',
+      'programming',
+      'programador',
+      'programadora',
+      'coding',
+      'desarrollador',
+      'desarrolladora',
+      'developer',
+      'desarrollo de software',
+      'software development',
+    ],
+    related: [
+      'software',
+      'frontend',
+      'backend',
+      'full stack',
+      'fullstack',
+      'móvil',
+      'mobile',
+      'DevOps',
+    ],
+  },
+  {
+    id: 'software',
+    terms: ['software', 'ingeniería de software', 'software engineering'],
+  },
+  {
+    id: 'fullstack',
+    terms: ['full stack', 'fullstack'],
+    related: ['frontend', 'backend'],
+  },
+  { id: 'web', terms: ['web', 'sitio web', 'website'] },
+  {
+    id: 'movil',
+    terms: ['móvil', 'mobile', 'app móvil', 'mobile app'],
+    related: ['Android', 'iOS', 'Flutter', 'React Native'],
+  },
+  {
+    id: 'nube',
+    terms: ['nube', 'cloud', 'computación en la nube', 'cloud computing'],
+    related: ['AWS', 'GCP', 'Azure', 'Google Cloud'],
+  },
+  {
+    id: 'ciberseguridad',
+    terms: [
+      'ciberseguridad',
+      'cybersecurity',
+      'seguridad informática',
+      'seguridad de la información',
+      'information security',
+    ],
+  },
+  {
+    id: 'automatizacion',
+    terms: ['automatización', 'automation', 'automatizar'],
+    related: ['RPA'],
+  },
+  {
+    id: 'base-de-datos',
+    terms: ['base de datos', 'bases de datos', 'database', 'databases'],
+    related: ['SQL', 'PostgreSQL', 'MySQL'],
+  },
+  {
+    id: 'datos',
+    terms: [
+      'datos',
+      'data',
+      'analítica',
+      'analytics',
+      'análisis de datos',
+      'data analysis',
+    ],
+    related: [
+      'business intelligence',
+      'BI',
+      'Power BI',
+      'tableros',
+      'dashboards',
+      'estadística',
+      'statistics',
+      'SQL',
+    ],
+  },
+
+  // Diseño.
+  {
+    id: 'diseno',
+    terms: ['diseño', 'design', 'diseñador', 'diseñadora', 'designer'],
+  },
+  {
+    id: 'ux',
+    terms: [
+      'UX',
+      'experiencia de usuario',
+      'user experience',
+      'usabilidad',
+      'usability',
+    ],
+  },
+  {
+    id: 'ui',
+    terms: [
+      'UI',
+      'interfaz',
+      'interfaces',
+      'interfaz de usuario',
+      'user interface',
+    ],
+  },
+  { id: 'grafico', terms: ['gráfico', 'gráfica', 'graphic'] },
+  {
+    id: 'ilustracion',
+    terms: ['ilustración', 'illustration', 'ilustrador', 'illustrator'],
+  },
+  {
+    id: 'animacion',
+    terms: ['animación', 'animation', 'motion graphics'],
+    related: ['motion design'],
+  },
+  {
+    id: 'marca',
+    terms: [
+      'marca',
+      'brand',
+      'branding',
+      'identidad de marca',
+      'brand identity',
+    ],
+  },
+
+  // Producción.
+  {
+    id: 'produccion',
+    terms: ['producción', 'production', 'producir', 'productor', 'producer'],
+  },
+  {
+    id: 'audiovisual',
+    terms: ['audiovisual', 'video', 'vídeo', 'multimedia'],
+    related: [
+      'edición de video',
+      'video editing',
+      'postproducción',
+      'post-production',
+      'fotografía',
+      'photography',
+      'audio',
+      'animación',
+    ],
+  },
+  { id: 'edicion', terms: ['edición', 'editing', 'editor'] },
+  {
+    id: 'fotografia',
+    terms: ['fotografía', 'photography', 'fotógrafo', 'photographer'],
+  },
+  { id: 'contenido', terms: ['contenido', 'contenidos', 'content'] },
+
+  // Educación.
+  {
+    id: 'educacion',
+    terms: [
+      'educación',
+      'education',
+      'educativo',
+      'educativa',
+      'educational',
+      'pedagogía',
+      'pedagogy',
+      'pedagógico',
+      'pedagógica',
+    ],
+    related: [
+      'docencia',
+      'teaching',
+      'enseñanza',
+      'aprendizaje',
+      'learning',
+      'formación',
+      'training',
+      'instruccional',
+      'instructional',
+      'curricular',
+      'currículo',
+      'curriculum',
+      'académico',
+      'académica',
+      'academic',
+      'e-learning',
+      'LMS',
+    ],
+  },
+  {
+    id: 'docencia',
+    terms: [
+      'docencia',
+      'docente',
+      'teaching',
+      'teacher',
+      'profesor',
+      'enseñanza',
+      'facilitación',
+      'facilitation',
+    ],
+  },
+  { id: 'aprendizaje', terms: ['aprendizaje', 'learning'] },
+  {
+    id: 'formacion',
+    terms: ['formación', 'training', 'capacitación', 'capacitar'],
+  },
+  { id: 'evaluacion', terms: ['evaluación', 'assessment', 'evaluation'] },
+  {
+    id: 'virtual',
+    terms: [
+      'virtual',
+      'e-learning',
+      'elearning',
+      'aprendizaje virtual',
+      'online learning',
+    ],
+    related: ['LMS', 'Moodle'],
+  },
+  { id: 'academico', terms: ['académico', 'académica', 'academic'] },
+  {
+    id: 'investigacion',
+    terms: ['investigación', 'research', 'investigador', 'researcher'],
+  },
+
+  // Gestión.
+  { id: 'gestion', terms: ['gestión', 'management'] },
+  { id: 'liderazgo', terms: ['liderazgo', 'leadership', 'líder', 'leader'] },
+  {
+    id: 'proyectos',
+    terms: [
+      'proyectos',
+      'proyecto',
+      'project',
+      'projects',
+      'gestión de proyectos',
+      'project management',
+    ],
+    related: ['PMO', 'Scrum', 'agile', 'ágil', 'Kanban'],
+  },
+  { id: 'procesos', terms: ['procesos', 'proceso', 'process', 'processes'] },
+  {
+    id: 'marketing',
+    terms: ['marketing', 'mercadeo', 'mercadotecnia'],
+    related: [
+      'SEO',
+      'SEM',
+      'growth',
+      'redes sociales',
+      'social media',
+      'campañas',
+      'campaigns',
+    ],
+  },
+  { id: 'redes-sociales', terms: ['redes sociales', 'social media'] },
+  {
+    id: 'comunicacion',
+    terms: ['comunicación', 'communication', 'communications'],
+  },
+  {
+    id: 'atencion-cliente',
+    terms: [
+      'servicio al cliente',
+      'atención al cliente',
+      'customer service',
+      'customer success',
+    ],
+  },
+  {
+    id: 'finanzas',
+    terms: ['finanzas', 'finance', 'financiero', 'financiera', 'financial'],
+    related: ['contabilidad', 'accounting', 'presupuesto', 'budget'],
+  },
+  { id: 'contabilidad', terms: ['contabilidad', 'accounting', 'contable'] },
+  { id: 'presupuesto', terms: ['presupuesto', 'budget', 'presupuestal'] },
+  {
+    id: 'juridico',
+    terms: ['jurídico', 'jurídica', 'legal', 'derecho', 'law'],
+  },
+  {
+    id: 'talento',
+    terms: [
+      'talento humano',
+      'recursos humanos',
+      'human resources',
+      'RRHH',
+      'HR',
+    ],
+    related: ['selección', 'recruiting', 'nómina', 'payroll'],
+  },
+];
