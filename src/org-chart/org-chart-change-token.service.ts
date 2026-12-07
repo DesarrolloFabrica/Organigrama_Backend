@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { OrgChartService } from './org-chart.service';
 import { OrgChartVisibilityService } from './org-chart-visibility.service';
 import { isOrgChartPlantaEnabled } from './org-chart-version-read-plan';
 import { OrgChartHierarchyExceptionService } from './org-chart-hierarchy-exception.service';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 
 const LOG_TAG = '[OrgChartChangeToken]';
 
@@ -44,6 +45,8 @@ export class OrgChartChangeTokenService {
     private readonly orgChartService: OrgChartService,
     private readonly visibility: OrgChartVisibilityService,
     private readonly hierarchyExceptions: OrgChartHierarchyExceptionService,
+    @Optional()
+    private readonly hiddenBranch?: OrgChartHiddenBranchService,
   ) {}
 
   async getChangeToken(): Promise<OrgChartChangeTokenDto> {
@@ -77,6 +80,7 @@ export class OrgChartChangeTokenService {
 
     this.orgChartService.clearResponseCaches();
     this.visibility.clearDescendantCache();
+    this.hiddenBranch?.clearCache();
     this.log.log(`${LOG_TAG} datos cambiados; caches del organigrama vaciadas`);
   }
 

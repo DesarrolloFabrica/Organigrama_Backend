@@ -34,6 +34,7 @@ import { OrgChartTreeEngine } from './org-chart-tree.engine';
 import { OrgChartVisibilityService } from './org-chart-visibility.service';
 import { OrgChartChangeTokenService } from './org-chart-change-token.service';
 import { OrgChartHierarchyExceptionService } from './org-chart-hierarchy-exception.service';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 
 import { OrgChartVersionService } from './org-chart-version.service';
 
@@ -160,6 +161,8 @@ import { OrgChartPdfExportModule } from './pdf-export/org-chart-pdf-export.modul
     OrgChartChangeTokenService,
 
     OrgChartHierarchyExceptionService,
+
+    OrgChartHiddenBranchService,
 
     OrgChartVersionReadPlanInterceptor,
 

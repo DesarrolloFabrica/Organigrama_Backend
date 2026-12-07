@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import { PersonPermissionService } from '../permissions/person-permission.service';
 import { OrgChartDirectoryExportAuditService } from './org-chart-directory-export-audit.service';
 import { OrgChartDirectoryExportService } from './org-chart-directory-export.service';
+import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { OrgChartVersionService } from './org-chart-version.service';
 import { OrgChartService } from './org-chart.service';
 import type { RoleNameOverrides } from './org-chart-directory-people';
@@ -137,6 +138,9 @@ describe('OrgChartDirectoryExportService', () => {
   /** Doble del generador PDF (el renderizador se prueba en servicios/renderizador-pdf). */
   let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };
   let granted: string[];
+  /** Personas retiradas del mapa vigente (supresión ACTIVE). */
+  let hiddenIds: Set<string>;
+  let hiddenBranch: { getHiddenPersonIds: jest.Mock };
   let rows: Record<string, unknown>[];
   let overrides: RoleNameOverrides;
   let planSeenByQuery: OrgChartVersionReadPlan | undefined;
@@ -224,6 +228,13 @@ describe('OrgChartDirectoryExportService', () => {
       record: jest.fn().mockResolvedValue(undefined),
       recordBestEffort: jest.fn().mockResolvedValue(undefined),
     };
+    hiddenIds = new Set<string>();
+    hiddenBranch = {
+      getHiddenPersonIds: jest.fn(() => {
+        steps.push('ocultas');
+        return Promise.resolve(hiddenIds);
+      }),
+    };
     pdfExport = {
       conTurno: jest.fn((trabajo: () => Promise<unknown>) => {
         steps.push('turno pdf');
@@ -247,6 +258,7 @@ describe('OrgChartDirectoryExportService', () => {
         { provide: PersonPermissionService, useValue: permissionService },
         { provide: OrgChartDirectoryExportAuditService, useValue: audit },
         { provide: OrgChartPdfExportService, useValue: pdfExport },
+        { provide: OrgChartHiddenBranchService, useValue: hiddenBranch },
         { provide: getDataSourceToken(), useValue: dataSource },
         { provide: DataSource, useValue: dataSource },
       ],
@@ -398,6 +410,7 @@ describe('OrgChartDirectoryExportService', () => {
         'start REPEATABLE READ',
         'SET TRANSACTION READ ONLY',
         'directorio',
+        'ocultas',
         'overrides',
         'commit',
         'release',
@@ -706,6 +719,7 @@ describe('OrgChartDirectoryExportService', () => {
       'start REPEATABLE READ',
       'SET TRANSACTION READ ONLY',
       'directorio',
+      'ocultas',
       'overrides',
       'commit',
       'release',
@@ -1100,6 +1114,83 @@ describe('OrgChartDirectoryExportService', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('coordinaciones retiradas del mapa vigente', () => {
+    beforeEach(() => {
+      const base = syntheticRows()[0];
+      rows = [
+        ...syntheticRows(),
+        {
+          ...base,
+          person_id: '12',
+          boss_id: '10',
+          relation_id: '503',
+          full_name: 'Persona Retirada',
+          document: '0000000012',
+          boss_name: 'Persona Sintética Uno',
+        },
+        {
+          ...base,
+          person_id: '13',
+          boss_id: '10',
+          relation_id: '504',
+          full_name: 'Persona Con Dos Jefes',
+          document: '0000000013',
+          boss_name: 'Persona Sintética Uno',
+        },
+        {
+          ...base,
+          person_id: '13',
+          boss_id: '1',
+          relation_id: '505',
+          full_name: 'Persona Con Dos Jefes',
+          document: '0000000013',
+          boss_name: 'Jefe Sintético',
+        },
+      ];
+    });
+
+    it('sin supresiones el archivo no cambia', async () => {
+      const file = await service.exportActiveDirectory(
+        exportViewer(AUTHORIZED),
+      );
+      const xml = file.buffer.toString('utf8');
+      expect(xml).toContain('Persona Sintética Uno');
+      expect(xml).toContain('Persona Retirada');
+    });
+
+    it('Excel: ni la rama retirada ni las ubicaciones bajo ella; quien tiene otro jefe visible se queda', async () => {
+      hiddenIds = new Set(['10', '12']);
+      const file = await service.exportActiveDirectory(
+        exportViewer(AUTHORIZED),
+      );
+      const xml = file.buffer.toString('utf8');
+      expect(xml).not.toContain('Persona Sintética Uno');
+      expect(xml).not.toContain('Persona Retirada');
+      expect(xml).toContain('Persona Con Dos Jefes');
+      expect(file.rowCount).toBe(1);
+    });
+
+    it('HTML: mismo filtro', async () => {
+      hiddenIds = new Set(['10', '12']);
+      const file = await service.exportActiveHtml(exportViewer(AUTHORIZED));
+      const html = file.buffer.toString('utf8');
+      expect(html).not.toContain('Persona Retirada');
+      expect(html).not.toContain('Persona Sintética Uno');
+      expect(html).toContain('Persona Con Dos Jefes');
+    });
+
+    it('se calcula en la misma instantánea, con la versión del plan vigente', async () => {
+      await service.exportActiveDirectory(exportViewer(AUTHORIZED));
+      expect(hiddenBranch.getHiddenPersonIds).toHaveBeenCalledWith('7', {
+        manager: runners[0].manager,
+      });
+      expect(steps.indexOf('ocultas')).toBeGreaterThan(
+        steps.indexOf('directorio'),
+      );
+      expect(steps.indexOf('ocultas')).toBeLessThan(steps.indexOf('commit'));
     });
   });
 });
