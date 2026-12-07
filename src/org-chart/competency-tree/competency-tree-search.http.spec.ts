@@ -167,6 +167,24 @@ describe('Skills en el árbol (HTTP)', () => {
     expect(params).toEqual({ versionId: '7', versionCode: 'X' });
   });
 
+  it('pasa contextos y términos repetidos; un término con coma no se parte', async () => {
+    await get(
+      '/api/org-chart/competency-tree-search?contexts=D&contexts=D%7CE&terms=IA&terms=dise%C3%B1o%2C%20ux',
+      token(['ORG_READ_ALL']),
+    ).expect(200);
+    const [, , input] = tree.search.mock.calls[0] as [
+      unknown,
+      string,
+      Record<string, unknown>,
+    ];
+    expect(input).toEqual(
+      expect.objectContaining({
+        contexts: ['D', 'D|E'],
+        terms: ['IA', 'diseño, ux'],
+      }),
+    );
+  });
+
   it('autocompletado con el plan de lectura y sus filtros', async () => {
     await get(
       '/api/org-chart/competency-tree-skills?q=react&domain=D&specialty=E&limit=5',

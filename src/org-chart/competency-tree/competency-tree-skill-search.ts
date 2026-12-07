@@ -388,6 +388,28 @@ export function indexSkillDocument(
 }
 
 /**
+ * Un dominio o una especialidad como sugerencia propia: solo cuenta su
+ * nombre y su código, con peso 1. Una especialidad no coincide por el nombre
+ * de su dominio («educación» sugiere el dominio, no sus cuatro especialidades).
+ */
+export function indexContextDocument(doc: {
+  field: 'specialty' | 'domain';
+  code: string;
+  label: string;
+}): IndexedSkillDocument {
+  return {
+    label: normalizeSearchText(doc.label),
+    fields: [
+      {
+        field: doc.field,
+        weight: 1,
+        texts: [textWords(doc.label), textWords(doc.code)],
+      },
+    ],
+  };
+}
+
+/**
  * Puntuación de una skill para la consulta, o `null` si algún término no se
  * cumple. Sin términos, todo coincide con puntuación 0.
  */

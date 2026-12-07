@@ -123,6 +123,66 @@ export function canonicalizeContextFilter(
   return { domainCode, specialtyCode, warnings };
 }
 
+/** Tope de criterios simultáneos (skills + contextos + términos), con AND. */
+export const MAX_TREE_CRITERIA = 12;
+export const MAX_TERM_LENGTH = 120;
+/** Skills de un término que se describen en la respuesta (el resto se cuenta). */
+export const TERM_SKILLS_LISTED = 30;
+
+export type ContextIdentity = {
+  key: string;
+  domainCode: string;
+  specialtyCode: string | null;
+};
+
+/**
+ * Criterio de contexto: `DOMINIO` o `DOMINIO|ESPECIALIDAD`, con las mismas
+ * reglas de catálogo que el filtro avanzado. `null` si no es válido.
+ */
+export function parseContextKey(raw: string): ContextIdentity | null {
+  const value = String(raw ?? '').trim();
+  if (!value || value.length > MAX_KEY_LENGTH) return null;
+  const [domainCode, specialtyCode, ...rest] = value
+    .split(SKILL_KEY_SEPARATOR)
+    .map((part) => part.trim());
+  if (rest.length > 0 || !domainCode || !FIELD_BY_CODE.has(domainCode)) {
+    return null;
+  }
+  if (specialtyCode === undefined) {
+    return { key: domainCode, domainCode, specialtyCode: null };
+  }
+  const specialty = SPECIALTY_BY_CODE.get(specialtyCode);
+  if (!specialty || specialty.parentField !== domainCode) return null;
+  return {
+    key: `${domainCode}${SKILL_KEY_SEPARATOR}${specialtyCode}`,
+    domainCode,
+    specialtyCode,
+  };
+}
+
+/**
+ * Términos libres (`terms=` repetido; sin partir por comas, porque el texto
+ * puede tenerlas). Deduplica sin distinguir tildes ni mayúsculas.
+ */
+export function readTermValues(
+  raw: string | string[] | null | undefined,
+): string[] {
+  const values = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, MAX_TERM_LENGTH);
+    const key = normalizeSearchText(text);
+    if (key.length < 2 || seen.has(key)) continue;
+    seen.add(key);
+    result.push(text);
+  }
+  return result;
+}
+
 /** La especialidad de una clave debe existir en el catálogo y bajo su dominio. */
 export function catalogAcceptsContext(identity: SkillIdentity): boolean {
   if (!FIELD_BY_CODE.has(identity.domainCode)) return false;

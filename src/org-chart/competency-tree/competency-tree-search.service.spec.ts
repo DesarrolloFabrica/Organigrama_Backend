@@ -11,6 +11,7 @@ import type { OrgChartPersonLocationService } from '../locations/org-chart-perso
 import type { OrgChartVisibilityService } from '../org-chart-visibility.service';
 import type { OrgViewerContext } from '../org-viewer-context';
 import type { PhotoUrlBuilder } from '../photos/photo-url.builder';
+import { FIELD_BY_CODE } from './competency-tree-search.rules';
 import { CompetencyTreeSearchService } from './competency-tree-search.service';
 
 type Field = Mc1PersonCompetenciesPresentationDto['fields'][number];
@@ -459,6 +460,146 @@ describe('CompetencyTreeSearchService', () => {
       expect(json).not.toContain(`"${field}"`);
     }
     expect(json).not.toContain('@example.test');
+  });
+
+  describe('criterios de contexto y de término', () => {
+    it('contexto de especialidad y de dominio: tener ese contexto', async () => {
+      const fe = await service.search(admin, 'v1', { contexts: `${SE}|${FE}` });
+      expect(ids(fe.people)).toEqual(['11', '12', '13', '14', '16', '17']);
+      expect(fe.selectedCriteria.contexts).toEqual([
+        {
+          key: `${SE}|${FE}`,
+          domain: { code: SE, label: anyLabel },
+          specialty: { code: FE, label: anyLabel },
+        },
+      ]);
+      expect(fe.query.contexts).toEqual([`${SE}|${FE}`]);
+      const ppm = await service.search(admin, 'v1', { contexts: PPM });
+      expect(ids(ppm.people)).toEqual(['15']);
+      expect(ppm.selectedCriteria.contexts[0].specialty).toBeNull();
+    });
+
+    it('término: cualquiera de sus skills (OR), y explica cuáles tiene cada persona', async () => {
+      const res = await service.search(admin, 'v1', {
+        terms: 'documentación',
+      });
+      expect(ids(res.people)).toEqual(['14', '15']);
+      expect(res.selectedCriteria.terms).toEqual([
+        expect.objectContaining({ text: 'documentación', skillCount: 2 }),
+      ]);
+      const carla = res.people.find((p) => p.personId === '14');
+      expect(carla?.matchedTerms).toEqual([
+        {
+          text: 'documentación',
+          skills: [{ key: DOC_FE, label: anyLabel }],
+          total: 1,
+        },
+      ]);
+    });
+
+    it('el término usa el mismo buscador: «frontend» por la especialidad', async () => {
+      const res = await service.search(admin, 'v1', { terms: 'frontend' });
+      expect(ids(res.people)).toEqual(['11', '12', '13', '14', '16', '17']);
+      expect(res.selectedCriteria.terms[0].skillCount).toBe(3);
+    });
+
+    it('AND entre términos, contextos, skills y nombre', async () => {
+      const withContext = await service.search(admin, 'v1', {
+        terms: 'documentación',
+        contexts: PPM,
+      });
+      expect(ids(withContext.people)).toEqual(['15']);
+      const withSkill = await service.search(admin, 'v1', {
+        skills: REACT,
+        terms: 'nest',
+      });
+      expect(ids(withSkill.people)).toEqual(['12']);
+      const withName = await service.search(admin, 'v1', {
+        terms: 'react',
+        q: 'elena',
+      });
+      expect(ids(withName.people)).toEqual(['16']);
+    });
+
+    it('término sin skills: aviso y cero coincidencias (no se ignora)', async () => {
+      const res = await service.search(admin, 'v1', {
+        skills: REACT,
+        terms: 'zzzz',
+      });
+      expect(res.warnings).toEqual([{ code: 'TERM_EMPTY', value: 'zzzz' }]);
+      expect(res.active).toBe(true);
+      expect(res.total).toBe(0);
+    });
+
+    it('contextos inválidos se retiran con aviso', async () => {
+      const res = await service.search(admin, 'v1', {
+        contexts: [`${SE}|${BI}`, 'NOPE', `${SE}|${FE}|x`],
+      });
+      expect(res.warnings.map((w) => w.code)).toEqual([
+        'CONTEXT_INVALID',
+        'CONTEXT_INVALID',
+        'CONTEXT_INVALID',
+      ]);
+      expect(res.active).toBe(false);
+    });
+
+    it('tope común de criterios entre skills, contextos y términos', async () => {
+      const domains = [...FIELD_BY_CODE.keys()].slice(0, 13);
+      const res = await service.search(admin, 'v1', {
+        skills: REACT,
+        contexts: domains,
+        terms: 'react',
+      });
+      expect(res.query.skillKeys).toEqual([REACT]);
+      expect(res.query.contexts).toHaveLength(11);
+      expect(res.query.terms).toEqual([]);
+      expect(
+        res.warnings.filter((w) => w.code === 'TOO_MANY_CRITERIA'),
+      ).toHaveLength(3);
+    });
+
+    it('permisos: el término se resuelve solo en el universo autorizado', async () => {
+      const nest = await service.search(leader, 'v1', { terms: 'nest' });
+      expect(nest.warnings).toEqual([{ code: 'TERM_EMPTY', value: 'nest' }]);
+      expect(nest.total).toBe(0);
+      const react = await service.search(leader, 'v1', { terms: 'react' });
+      expect(ids(react.people)).toEqual(['11', '13']);
+      const frontend = await service.search(leader, 'v1', {
+        terms: 'frontend',
+      });
+      const keys = frontend.selectedCriteria.terms[0].skills.map((s) => s.key);
+      expect(keys).toEqual([REACT]);
+    });
+
+    it('autocompletado: sugiere especialidades, dominios y el término completo', async () => {
+      const frontend = await service.skillCatalog(admin, 'v1', {
+        q: 'frontend',
+      });
+      expect(frontend.contexts[0]).toEqual(
+        expect.objectContaining({
+          key: `${SE}|${FE}`,
+          kind: 'specialty',
+          count: 6,
+        }),
+      );
+      expect(frontend.term).toEqual({
+        text: 'frontend',
+        skillCount: 3,
+        peopleCount: 6,
+      });
+      const software = await service.skillCatalog(admin, 'v1', {
+        q: 'software',
+      });
+      expect(software.contexts).toEqual([
+        expect.objectContaining({ key: SE, kind: 'domain', count: 6 }),
+      ]);
+      // Una sola skill: elegirla es lo mismo; no se ofrece el término.
+      const react = await service.skillCatalog(admin, 'v1', { q: 'react' });
+      expect(react.term).toBeNull();
+      const none = await service.skillCatalog(admin, 'v1', {});
+      expect(none.contexts).toEqual([]);
+      expect(none.term).toBeNull();
+    });
   });
 
   describe('2 · autocompletado', () => {

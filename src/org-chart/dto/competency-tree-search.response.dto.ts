@@ -25,7 +25,13 @@ export type CompetencyTreeWarningCode =
   | 'DOMAIN_INVALID'
   | 'SPECIALTY_REQUIRES_DOMAIN'
   | 'SPECIALTY_INVALID'
-  | 'SPECIALTY_OUTSIDE_DOMAIN';
+  | 'SPECIALTY_OUTSIDE_DOMAIN'
+  /** `contexts=` que no es `DOMINIO` ni `DOMINIO|ESPECIALIDAD` del catálogo. */
+  | 'CONTEXT_INVALID'
+  /** Un término que no encuentra ninguna skill: el criterio no se cumple. */
+  | 'TERM_EMPTY'
+  /** Más de `MAX_TREE_CRITERIA` criterios entre skills, contextos y términos. */
+  | 'TOO_MANY_CRITERIA';
 
 export type CompetencyTreeWarningDto = {
   code: CompetencyTreeWarningCode;
@@ -34,6 +40,10 @@ export type CompetencyTreeWarningDto = {
 
 export type CompetencyTreeQueryDto = {
   skillKeys: string[];
+  /** Contextos canónicos aceptados (`DOMINIO` o `DOMINIO|ESPECIALIDAD`). */
+  contexts: string[];
+  /** Términos aceptados. */
+  terms: string[];
   domainCode: string | null;
   specialtyCode: string | null;
   /** Filtro opcional por nombre (persona Y skills). */
@@ -75,10 +85,34 @@ export type CompetencyTreePersonDto = {
   jobTitle: string | null;
   /** Skills seleccionadas que explican la coincidencia (todas, por ser AND). */
   matchedSkills: Array<{ key: string; label: string }>;
+  /** Por cada término, las skills de la persona que lo cumplen (las primeras). */
+  matchedTerms: Array<{
+    text: string;
+    skills: Array<{ key: string; label: string }>;
+    total: number;
+  }>;
   /** Grupo de la lista: coordinación de su primera posición. */
   group: CompetencyTreeCoordinationRefDto;
   locations: CompetencyTreePersonLocationDto[];
   locationsTruncated: boolean;
+};
+
+/** Criterio de contexto: la persona tiene ese dominio (o especialidad). */
+export type CompetencyTreeContextRefDto = {
+  key: string;
+  domain: CompetencyTreeLabelDto;
+  specialty: CompetencyTreeLabelDto | null;
+};
+
+/**
+ * Criterio de término: la persona tiene CUALQUIERA de las skills que el
+ * buscador encuentra para `text` en el universo autorizado.
+ */
+export type CompetencyTreeTermRefDto = {
+  text: string;
+  skillCount: number;
+  /** Las primeras `TERM_SKILLS_LISTED` skills, por relevancia. */
+  skills: CompetencyTreeSkillRefDto[];
 };
 
 export type CompetencyTreeSearchResponseDto = {
@@ -87,6 +121,8 @@ export type CompetencyTreeSearchResponseDto = {
     domain: CompetencyTreeLabelDto | null;
     specialty: CompetencyTreeLabelDto | null;
     skills: CompetencyTreeSkillRefDto[];
+    contexts: CompetencyTreeContextRefDto[];
+    terms: CompetencyTreeTermRefDto[];
   };
   warnings: CompetencyTreeWarningDto[];
   /** `false` sin criterios de competencias: no se calcula nada. */
@@ -148,4 +184,15 @@ export type CompetencyTreeSkillCatalogResponseDto = {
   skills: CompetencyTreeSkillOptionDto[];
   /** Opciones de skill que cumplen `q` antes del límite. */
   totalSkills: number;
+  /** Dominios y especialidades que coinciden con `q` (como criterio). */
+  contexts: CompetencyTreeContextOptionDto[];
+  /** «Buscar `q` en todas las skills»: solo si coincide con 2+ skills. */
+  term: { text: string; skillCount: number; peopleCount: number } | null;
+};
+
+export type CompetencyTreeContextOptionDto = CompetencyTreeContextRefDto & {
+  kind: 'domain' | 'specialty';
+  /** Personas del universo autorizado con ese dominio o especialidad. */
+  count: number;
+  match: CompetencyTreeSkillMatchDto[];
 };

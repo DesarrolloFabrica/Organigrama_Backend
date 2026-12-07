@@ -189,6 +189,8 @@ export class OrgChartController {
   async searchCompetencyTree(
     @Req() req: Request,
     @Query('skills') skills?: string | string[],
+    @Query('contexts') contexts?: string | string[],
+    @Query('terms') terms?: string | string[],
     @Query('domain') domain?: string,
     @Query('specialty') specialty?: string,
     @Query('q') q?: string,
@@ -205,6 +207,8 @@ export class OrgChartController {
     );
     return this.competencyTreeSearchService.search(viewer, resolvedVersionId, {
       skills,
+      contexts,
+      terms,
       domain,
       specialty,
       q,
