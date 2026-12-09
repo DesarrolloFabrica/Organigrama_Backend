@@ -4,6 +4,20 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 9-dic-2026 (tarde): competencias para coordinadores, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción:**
+>   - backend `organigrama-backend-robusto-79840ee` al 100 %, etiqueta `coordinadores`, con la misma configuración que `78deab9-eval` (incluye `EVAL_DB_*` y el secreto);
+>   - frontend `organigrama-frontend-robusto-8e77c45` al 100 %, etiqueta `coordinadores`.
+> - **Activación completa:** secreto creado; IP de la NAT autorizada en Evaluaciones (`organigrama-backend-nat`); `ORG_PERFORMANCE_READ` concedido en producción a las 5 personas. El usuario lo validó con su sesión.
+> - **Qué cambió:**
+>   - `GET /api/org-chart/evaluation-competencies/access` devuelve `FULL`, `TEAM_NAMES_ONLY` o `NONE`.
+>   - Los coordinadores (`core.person.hierarchy_id` 2 o 3) ven las competencias de su equipo (descendientes en la versión vigente) **solo con los nombres**: la nota, el nivel, los conteos y las fechas no salen del servidor.
+>   - Su propia ficha y las personas fuera de su equipo responden 403.
+> - **Reversión:**
+>   - `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-78deab9-eval=100` (etiqueta `competencias-eval`);
+>   - `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-ccbd688=100` (etiqueta `competencias`).
+>   - Hay que revertir los dos juntos: el frontend nuevo consulta `/access`, que el backend anterior no tiene (respondería 404 y se trataría como `NONE`).
+
 > **Actualización del 9-dic-2026: competencias organizacionales desde Evaluaciones 360, EN PRODUCCIÓN (aún sin activar).** Esta nota prevalece sobre las siguientes.
 > - **Producción verificada en Cloud Run el 9-dic-2026:**
 >   - backend `organigrama-backend-robusto-78deab9` (rama `feat/competencias-evaluaciones-20261209`, sobre `2ae0bae`) al 100 %, etiqueta `competencias`, desplegado con `desplegar-backend-produccion.ps1` (fotos indexadas: 7);
