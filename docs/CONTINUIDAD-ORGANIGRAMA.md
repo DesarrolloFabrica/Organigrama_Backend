@@ -4,6 +4,27 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 9-dic-2026: competencias organizacionales desde Evaluaciones 360, EN PRODUCCIÓN (aún sin activar).** Esta nota prevalece sobre las siguientes.
+> - **Producción verificada en Cloud Run el 9-dic-2026:**
+>   - backend `organigrama-backend-robusto-78deab9` (rama `feat/competencias-evaluaciones-20261209`, sobre `2ae0bae`) al 100 %, etiqueta `competencias`, desplegado con `desplegar-backend-produccion.ps1` (fotos indexadas: 7);
+>   - frontend `organigrama-frontend-robusto-ccbd688` (misma rama, sobre `b5cdd2e`, más `79178a6` como `33c46b3`) al 100 %, etiqueta `competencias`; imagen `organigrama-frontend:robusto-ccbd688` (`sha256:672fc08c…`).
+>   - Configuración de ambas revisiones idéntica a `69dd6b9` / `b5cdd2e`: variables, secretos (JWT, token de Drive), PDF, conector VPC y cuenta de servicio. Ninguna etiqueta borrada.
+> - **Qué cambió:**
+>   - `GET /api/org-chart/person/:id/evaluation-competencies` devuelve las 5 mejores competencias por perspectiva (jefe, equipo, autoevaluación) de los últimos 6 meses de Evaluaciones 360. Exige el permiso nuevo `ORG_PERFORMANCE_READ`.
+>   - La sección «Competencias organizacionales» va al final del módulo Competencias de la ficha.
+>   - El botón de hoja de vida describe su origen, Organigrama u Orbit (`79178a6`, que estaba pendiente desde el 7-dic).
+> - **Activación pendiente (scripts en `_integracion/competencias-produccion/`, fuera de Git):**
+>   1. Secreto `organigrama-evaluaciones-db-password` en edu-5, con acceso solo para la cuenta de servicio del backend.
+>   2. Variables `EVAL_DB_HOST=35.193.47.3`, `EVAL_DB_PORT=5432`, `EVAL_DB_NAME=evaluaciones-360`, `EVAL_DB_USER`, `EVAL_DB_SSL=true` y `EVAL_DB_PASSWORD` (desde el secreto). Requiere una revisión nueva.
+>   3. Agregar la IP de la NAT `organigrama-egress` (`34.133.225.159`, asignada automáticamente) a las redes autorizadas de `gen-lang-client-0710567437:evaluaciones-360-cun`. Es un cambio en la instancia de otro equipo.
+>   4. Conceder `ORG_PERFORMANCE_READ` en la base `core` de producción a desarrollofabrica@, Iron, Raúl, Sara y Cindy.
+>   - Sin estos pasos el endpoint responde 403 a todos y la sección no se pinta.
+> - **Reversión:**
+>   - `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-69dd6b9=100` (etiqueta `busqueda-general`);
+>   - `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-b5cdd2e=100` (etiqueta `colores-area`).
+>   - Son independientes entre sí.
+> - **Base para los próximos despliegues:** backend con `78deab9`; frontend con `ccbd688`.
+
 > **Actualización del 7-dic-2026 (noche, 2): colores por área en el panel de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción verificada en Cloud Run el 7-dic-2026:** frontend `organigrama-frontend-robusto-b5cdd2e` (`b5cdd2e`, rama `feat/skills-busqueda-20261207`, sobre `817fcee`) al 100 %, etiqueta `colores-area`; imagen `organigrama-frontend:robusto-b5cdd2e` (`sha256:a49c1f1d…`). Backend sin cambios: `organigrama-backend-robusto-69dd6b9`.
 > - **Qué cambió:** los 14 dominios MC1 se agrupan en 6 áreas con color y forma propios en los chips y el autocompletado; botón «Colores por área» con la leyenda; panel de 22 a 27rem con tipografía mayor. Solo visual. Detalle en el `docs/BUSCADOR-SKILLS-ARBOL.md` del frontend.
