@@ -58,6 +58,13 @@ export const ORG_PERMISSION = {
    * DIRECTORY_EXPORT_HTML: independiente de los demás permisos.
    */
   DIRECTORY_EXPORT_PDF: 'ORG_DIRECTORY_EXPORT_PDF',
+  /**
+   * Lectura de las competencias organizacionales calculadas desde Evaluaciones
+   * 360 (puntajes de desempeño). Independiente de ORG_ADMIN / ORG_READ_ALL y de
+   * la jerarquía: ver la ficha de alguien NO autoriza a ver sus puntajes. Se
+   * concede persona por persona.
+   */
+  PERFORMANCE_READ: 'ORG_PERFORMANCE_READ',
 } as const;
 
 export type OrgPermissionCode =

@@ -44,6 +44,9 @@ import { OrgChartVacancyService } from './vacancies/org-chart-vacancy.service';
 import { OrgChartDirectoryExportService } from './org-chart-directory-export.service';
 
 import { OrgChartWorkforceEventsService } from './workforce-events/org-chart-workforce-events.service';
+import { EvaluationCompetenciesController } from './evaluation-competencies/evaluation-competencies.controller';
+import { EvaluationCompetenciesService } from './evaluation-competencies/evaluation-competencies.service';
+import { EvaluationsDbClient } from './evaluation-competencies/evaluations-db.client';
 
 import { Vacancy } from './vacancies/entities/vacancy.entity';
 
@@ -126,7 +129,11 @@ import { OrgChartPdfExportModule } from './pdf-export/org-chart-pdf-export.modul
     OrgChartPhotosModule,
   ],
 
-  controllers: [OrgChartController, OrgChartVersionController],
+  controllers: [
+    OrgChartController,
+    OrgChartVersionController,
+    EvaluationCompetenciesController,
+  ],
 
   providers: [
     OrgChartService,
@@ -157,6 +164,10 @@ import { OrgChartPdfExportModule } from './pdf-export/org-chart-pdf-export.modul
     OrgChartVacancyService,
 
     OrgChartWorkforceEventsService,
+
+    EvaluationsDbClient,
+
+    EvaluationCompetenciesService,
 
     OrgChartChangeTokenService,
 
