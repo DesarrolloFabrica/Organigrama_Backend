@@ -283,3 +283,33 @@ export function aggregateCompetencies(
     },
   );
 }
+
+/**
+ * Nivel de detalle que recibe quien consulta:
+ * - FULL: nota, nivel y conteos (personas con ORG_PERFORMANCE_READ).
+ * - NAMES_ONLY: solo el nombre de las mejores competencias, en el mismo orden
+ *   (coordinadores sobre su equipo). Nota y nivel no salen del servidor.
+ */
+export type EvaluationCompetenciesDetail = 'FULL' | 'NAMES_ONLY';
+
+export type EvaluationCompetencyNameItem = {
+  key: string;
+  name: string;
+};
+
+export type EvaluationPerspectiveNamesGroup = {
+  perspective: EvaluationPerspective;
+  label: string;
+  competencies: EvaluationCompetencyNameItem[];
+};
+
+/** Quita nota, nivel, conteos y fechas: deja solo los nombres, en el mismo orden. */
+export function toNamesOnly(
+  groups: readonly EvaluationPerspectiveGroup[],
+): EvaluationPerspectiveNamesGroup[] {
+  return groups.map((group) => ({
+    perspective: group.perspective,
+    label: group.label,
+    competencies: group.competencies.map((c) => ({ key: c.key, name: c.name })),
+  }));
+}

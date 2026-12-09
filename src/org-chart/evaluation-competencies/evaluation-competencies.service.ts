@@ -5,11 +5,17 @@ import { normalizeInstitutionalEmail } from '../../auth/auth-email.util';
 import { ORG_PERMISSION } from '../../permissions/entities/person-permission.entity';
 import type { OrgViewerContext } from '../org-viewer-context';
 import { EvaluationsDbClient } from './evaluations-db.client';
+import { OrgChartVisibilityService } from '../org-chart-visibility.service';
 import {
   aggregateCompetencies,
+  toNamesOnly,
   type InstanceCategoryRow,
 } from './evaluation-competencies.rules';
-import type { PersonEvaluationCompetenciesResponseDto } from './evaluation-competencies.types';
+import type {
+  EvaluationCompetenciesAccessDto,
+  PersonEvaluationCompetenciesFullDto,
+  PersonEvaluationCompetenciesResponseDto,
+} from './evaluation-competencies.types';
 
 export const EVALUATION_COMPETENCIES_PERIOD_MONTHS = 6;
 const CACHE_TTL_MS = 5 * 60_000;
@@ -69,37 +75,125 @@ export const EVALUATION_CATEGORY_ROWS_SQL = `
   HAVING COUNT(${NUMERIC_ANSWER_SQL}) > 0
 `;
 
+/**
+ * Niveles jerárquicos de Core (`core.hierarchy`) que cuentan como coordinador:
+ * 2 = coordinadores de cabeza de área, 3 = coordinadores de escuelas.
+ * Decisión del 9-dic-2026: ven las competencias de su equipo, solo nombres.
+ */
+export const COORDINATOR_HIERARCHY_IDS: ReadonlySet<string> = new Set([
+  '2',
+  '3',
+]);
+
+const FORBIDDEN_MESSAGE = 'No tienes permiso para ver esta información.';
+
 @Injectable()
 export class EvaluationCompetenciesService {
   private readonly log = new Logger(EvaluationCompetenciesService.name);
   private readonly cache = new Map<
     string,
-    { at: number; value: PersonEvaluationCompetenciesResponseDto }
+    { at: number; value: PersonEvaluationCompetenciesFullDto }
+  >();
+  private readonly coordinatorCache = new Map<
+    string,
+    { at: number; value: boolean }
   >();
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly evaluationsDb: EvaluationsDbClient,
+    private readonly visibility: OrgChartVisibilityService,
   ) {}
 
-  static canView(viewer: OrgViewerContext): boolean {
+  static canViewFull(viewer: OrgViewerContext): boolean {
     return (viewer.permissions ?? []).includes(ORG_PERMISSION.PERFORMANCE_READ);
   }
 
+  /** Qué puede ver el usuario de la sesión (sin mirar a ninguna persona). */
+  async getAccess(
+    viewer: OrgViewerContext,
+    now: Date = new Date(),
+  ): Promise<EvaluationCompetenciesAccessDto> {
+    if (EvaluationCompetenciesService.canViewFull(viewer)) {
+      return { mode: 'FULL' };
+    }
+    return {
+      mode: (await this.isCoordinator(viewer, now))
+        ? 'TEAM_NAMES_ONLY'
+        : 'NONE',
+    };
+  }
+
+  /**
+   * Competencias de una persona según quién consulta:
+   * - ORG_PERFORMANCE_READ → cualquier persona, con nota y nivel (FULL).
+   * - Coordinador (nivel 2 o 3) → solo personas de su equipo según la versión
+   *   vigente del organigrama, y solo los nombres (NAMES_ONLY).
+   * - Cualquier otro caso → 403, antes de consultar Evaluaciones.
+   */
   async getForPerson(
     viewer: OrgViewerContext,
     personId: string,
+    versionId: string,
     now: Date = new Date(),
   ): Promise<PersonEvaluationCompetenciesResponseDto> {
-    if (!EvaluationCompetenciesService.canView(viewer)) {
-      throw new ForbiddenException(
-        'No tienes permiso para ver esta información.',
+    const { mode } = await this.getAccess(viewer, now);
+    if (mode === 'NONE') throw new ForbiddenException(FORBIDDEN_MESSAGE);
+
+    if (mode === 'TEAM_NAMES_ONLY') {
+      const viewerId = String(viewer.personId ?? '').trim();
+      const target = String(personId).trim();
+      const team = await this.visibility.getVisibleDescendantIds(
+        viewer,
+        versionId,
       );
+      if (!target || target === viewerId || !team.has(target)) {
+        throw new ForbiddenException(FORBIDDEN_MESSAGE);
+      }
     }
+
+    const full = await this.getFull(personId, now);
+    if (mode === 'FULL') return full;
+    return {
+      source: full.source,
+      status: full.status,
+      period: full.period,
+      detail: 'NAMES_ONLY',
+      perspectives: toNamesOnly(full.perspectives),
+    };
+  }
+
+  private async isCoordinator(
+    viewer: OrgViewerContext,
+    now: Date,
+  ): Promise<boolean> {
+    const viewerId = String(viewer.personId ?? '').trim();
+    if (!viewerId) return false;
+    const cached = this.coordinatorCache.get(viewerId);
+    if (cached && now.getTime() - cached.at < CACHE_TTL_MS) {
+      return cached.value;
+    }
+    const rows = await this.dataSource.query<{ hierarchy_id: string | null }[]>(
+      'SELECT hierarchy_id::text AS hierarchy_id FROM core.person WHERE id = $1 AND is_active = true',
+      [viewerId],
+    );
+    const hierarchy = rows[0]?.hierarchy_id;
+    const value =
+      hierarchy != null && COORDINATOR_HIERARCHY_IDS.has(String(hierarchy));
+    if (this.coordinatorCache.size >= CACHE_MAX) this.coordinatorCache.clear();
+    this.coordinatorCache.set(viewerId, { at: now.getTime(), value });
+    return value;
+  }
+
+  private async getFull(
+    personId: string,
+    now: Date,
+  ): Promise<PersonEvaluationCompetenciesFullDto> {
     const from = new Date(now);
     from.setMonth(from.getMonth() - EVALUATION_COMPETENCIES_PERIOD_MONTHS);
     const base = {
       source: 'EVALUACIONES_360' as const,
+      detail: 'FULL' as const,
       period: {
         months: EVALUATION_COMPETENCIES_PERIOD_MONTHS,
         from: from.toISOString(),
@@ -153,8 +247,8 @@ export class EvaluationCompetenciesService {
   private remember(
     personId: string,
     now: Date,
-    value: PersonEvaluationCompetenciesResponseDto,
-  ): PersonEvaluationCompetenciesResponseDto {
+    value: PersonEvaluationCompetenciesFullDto,
+  ): PersonEvaluationCompetenciesFullDto {
     if (this.cache.size >= CACHE_MAX) {
       for (const oldest of this.cache.keys()) {
         this.cache.delete(oldest);
