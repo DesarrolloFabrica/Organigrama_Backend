@@ -76,6 +76,11 @@ import {
   type ProfileMention,
   type RankedMention,
 } from './competency-tree-profile-mentions';
+import {
+  TEACHING_SPECIALTY,
+  parseSkillSearchPopulation,
+  type SkillSearchPopulation,
+} from './competency-tree-teachers';
 
 export type CompetencyTreeSearchInput = {
   skills?: string | string[] | null;
@@ -88,6 +93,8 @@ export type CompetencyTreeSearchInput = {
   q?: string | null;
   page?: string | number | null;
   pageSize?: string | number | null;
+  /** `administrativos` (MC1, por defecto) o `docentes`. */
+  population?: string | null;
 };
 
 export type CompetencyTreeSkillCatalogInput = {
@@ -95,6 +102,8 @@ export type CompetencyTreeSkillCatalogInput = {
   domain?: string | null;
   specialty?: string | null;
   limit?: string | number | null;
+  /** `administrativos` (MC1, por defecto) o `docentes`. */
+  population?: string | null;
 };
 
 /** Una skill contextual del universo autorizado, con quién la tiene. */
@@ -183,6 +192,7 @@ export class CompetencyTreeSearchService {
       TREE_PAGE_SIZE_MAX,
     );
     const page = toPositiveInteger(input.page, 1);
+    const population = parseSkillSearchPopulation(input.population);
 
     const rawKeys = readSkillKeyValues(input.skills);
     const rawContexts = readSkillKeyValues(input.contexts);
@@ -208,6 +218,7 @@ export class CompetencyTreeSearchService {
         domainCode: context.domainCode,
         specialtyCode: context.specialtyCode,
         q,
+        population,
       },
       selectedCriteria: {
         domain: this.domainLabel(context.domainCode),
@@ -234,8 +245,8 @@ export class CompetencyTreeSearchService {
     // sigue siendo la del buscador de personas.
     if (!hasCriteria) return empty({ skills: [], contexts: [], terms: [] }, 0);
 
-    // 1. AUTH: universo autorizado del explorador.
-    const profiles = await this.getProfiles(viewer, versionId);
+    // 1. AUTH: universo autorizado del explorador (o el de docentes).
+    const profiles = await this.getProfiles(viewer, versionId, population);
     const catalog = this.buildCatalog(profiles);
     let budget = MAX_TREE_CRITERIA;
 
@@ -244,7 +255,7 @@ export class CompetencyTreeSearchService {
     // Menciones del perfil: solo si hay términos o criterios de menciones.
     const mentions =
       rawTerms.length > 0 || rawKeys.some((raw) => parseMentionKey(raw))
-        ? await this.getMentions(viewer, versionId)
+        ? await this.getMentions(viewer, versionId, population)
         : [];
     const selectedMentions: Array<{
       ref: CompetencyTreeSkillRefDto;
@@ -517,7 +528,8 @@ export class CompetencyTreeSearchService {
       SKILL_OPTIONS_MAX,
     );
 
-    const profiles = await this.getProfiles(viewer, versionId);
+    const population = parseSkillSearchPopulation(input.population);
+    const profiles = await this.getProfiles(viewer, versionId, population);
     const catalog = this.buildCatalog(profiles);
 
     const domainPeople = new Map<string, Set<string>>();
@@ -575,7 +587,7 @@ export class CompetencyTreeSearchService {
     if (query.terms.length > 0) {
       const text = rawQ.replace(/\s+/g, ' ');
       const mentioned = rankProfileMentions(
-        await this.getMentions(viewer, versionId),
+        await this.getMentions(viewer, versionId, population),
         query,
       );
       if (ranked.length >= 2 || mentioned.length > 0) {
@@ -619,6 +631,7 @@ export class CompetencyTreeSearchService {
         specialtyCode: context.specialtyCode,
         terms: describeSkillQuery(query),
         lexiconVersion: query.lexiconVersion,
+        population,
       },
       authorizedUniverseTotal: profiles.length,
       domains: toFacet(domainPeople)
@@ -751,8 +764,9 @@ export class CompetencyTreeSearchService {
   private getProfiles(
     viewer: OrgViewerContext,
     versionId: string,
+    population: SkillSearchPopulation,
   ): Promise<SearchableProfile[]> {
-    return this.getUniverse(viewer, versionId).value;
+    return this.getUniverse(viewer, versionId, population).value;
   }
 
   /**
@@ -763,8 +777,14 @@ export class CompetencyTreeSearchService {
   private getMentions(
     viewer: OrgViewerContext,
     versionId: string,
+    population: SkillSearchPopulation,
   ): Promise<ProfileMention[]> {
-    const universe = this.getUniverse(viewer, versionId);
+    const universe = this.getUniverse(viewer, versionId, population);
+    // Docentes: una sola skill primaria, sin herramientas ni hoja de vida.
+    if (population === 'docentes') {
+      universe.mentions ??= Promise.resolve([]);
+      return universe.mentions;
+    }
     universe.mentions ??= universe.value.then(async (profiles) => {
       const allowed = new Set(profiles.map((profile) => profile.personId));
       let cvSkills: CvSkillMention[] = [];
@@ -900,11 +920,12 @@ export class CompetencyTreeSearchService {
   private getUniverse(
     viewer: OrgViewerContext,
     versionId: string,
+    population: SkillSearchPopulation,
   ): ProfilesCacheEntry {
     const scope = viewerHasGlobalReadAccess(viewer) ? 'all' : 'own';
     const key = `${getOrgChartVersionReadPlanCacheKey(versionId)}|${String(
       viewer.personId ?? '',
-    ).trim()}|${scope}`;
+    ).trim()}|${scope}|${population}`;
     const now = Date.now();
     const cached = this.profilesCache.get(key);
     if (cached && cached.expiresAt > now) return cached;
@@ -917,12 +938,14 @@ export class CompetencyTreeSearchService {
         .value as string | undefined;
       if (oldest !== undefined) this.profilesCache.delete(oldest);
     }
-    const value = this.engine
-      .loadAuthorizedProfiles(viewer, versionId)
-      .catch((error: unknown) => {
-        this.profilesCache.delete(key);
-        throw error;
-      });
+    const load =
+      population === 'docentes'
+        ? this.engine.loadAuthorizedTeacherProfiles(viewer, versionId)
+        : this.engine.loadAuthorizedProfiles(viewer, versionId);
+    const value = load.catch((error: unknown) => {
+      this.profilesCache.delete(key);
+      throw error;
+    });
     const entry: ProfilesCacheEntry = {
       value,
       expiresAt: now + PROFILES_TTL_MS,
@@ -993,6 +1016,7 @@ export class CompetencyTreeSearchService {
 
   private specialtyLabel(code: string | null): CompetencyTreeLabelDto | null {
     if (!code) return null;
+    if (code === TEACHING_SPECIALTY.code) return { ...TEACHING_SPECIALTY };
     return { code, label: SPECIALTY_BY_CODE.get(code)?.name ?? code };
   }
 

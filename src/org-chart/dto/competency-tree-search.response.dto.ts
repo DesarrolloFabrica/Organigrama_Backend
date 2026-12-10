@@ -48,6 +48,8 @@ export type CompetencyTreeQueryDto = {
   specialtyCode: string | null;
   /** Filtro opcional por nombre (persona Y skills). */
   q: string | null;
+  /** Población buscada: personal administrativo (MC1) o docentes. */
+  population: 'administrativos' | 'docentes';
 };
 
 export type CompetencyTreeCoordinationRefDto = {
@@ -175,6 +177,8 @@ export type CompetencyTreeSkillCatalogResponseDto = {
     /** Cómo se interpretó `q`: términos (AND) y lo que añadió el léxico. */
     terms: Array<{ text: string; alternatives: string[] }>;
     lexiconVersion: string;
+    /** Población buscada: personal administrativo (MC1) o docentes. */
+    population: 'administrativos' | 'docentes';
   };
   authorizedUniverseTotal: number;
   domains: Array<CompetencyTreeLabelDto & { count: number }>;

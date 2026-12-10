@@ -22,6 +22,7 @@ import type {
 } from '../dto/competency-tree-search.response.dto';
 import type { PersonLocationDto } from '../dto/person-locations.response.dto';
 import { locationNodeKey } from '../locations/org-chart-person-location.graph';
+import { TEACHING_SPECIALTY } from './competency-tree-teachers';
 
 export const SKILL_KEY_SEPARATOR = '|';
 /** Tope de skills simultáneas (AND); más allá se ignoran con aviso. */
@@ -152,7 +153,10 @@ export function parseContextKey(raw: string): ContextIdentity | null {
     return { key: domainCode, domainCode, specialtyCode: null };
   }
   const specialty = SPECIALTY_BY_CODE.get(specialtyCode);
-  if (!specialty || specialty.parentField !== domainCode) return null;
+  const teaching = specialtyCode === TEACHING_SPECIALTY.code;
+  if (!teaching && (!specialty || specialty.parentField !== domainCode)) {
+    return null;
+  }
   return {
     key: `${domainCode}${SKILL_KEY_SEPARATOR}${specialtyCode}`,
     domainCode,
@@ -186,6 +190,8 @@ export function readTermValues(
 /** La especialidad de una clave debe existir en el catálogo y bajo su dominio. */
 export function catalogAcceptsContext(identity: SkillIdentity): boolean {
   if (!FIELD_BY_CODE.has(identity.domainCode)) return false;
+  // «Docencia» (skills primarias de docentes) vale en cualquier campo.
+  if (identity.specialtyCode === TEACHING_SPECIALTY.code) return true;
   const specialty = SPECIALTY_BY_CODE.get(identity.specialtyCode);
   return specialty?.parentField === identity.domainCode;
 }

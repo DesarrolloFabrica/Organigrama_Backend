@@ -21,6 +21,12 @@ import { viewerHasGlobalReadAccess } from './org-viewer-context';
 import { OrgChartVisibilityService } from './org-chart-visibility.service';
 import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { PhotoUrlBuilder } from './photos/photo-url.builder';
+import {
+  TEACHER_ROLE_NAME,
+  TEACHING_SPECIALTY,
+  buildTeacherProfile,
+  type TeacherRow,
+} from './competency-tree/competency-tree-teachers';
 
 type SearchInput = {
   domain?: string | null;
@@ -185,6 +191,60 @@ export class CompetencyPeopleSearchService {
         ? rows.filter((row) => !hidden.has(String(row.person_id ?? '').trim()))
         : rows;
     return this.toSearchableProfiles(visibleRows);
+  }
+
+  /**
+   * Universo de DOCENTES del buscador de skills: personas activas cuyo cargo
+   * efectivo es «DOCENTE», con el mismo alcance del viewer y las mismas
+   * coordinaciones retiradas que `loadAuthorizedProfiles`. Cada una con su
+   * skill primaria (`competency-tree-teachers.ts`). Solo lectura.
+   */
+  async loadAuthorizedTeacherProfiles(
+    viewer: OrgViewerContext,
+    versionId: string,
+  ): Promise<SearchableProfile[]> {
+    const hasGlobalAccess = viewerHasGlobalReadAccess(viewer);
+    const allowedIds = hasGlobalAccess
+      ? []
+      : await this.getAllowedPersonIds(viewer, versionId);
+    const rows = await this.dataSource.query<TeacherRow[]>(
+      `
+      SELECT
+        p.id::text AS person_id,
+        p.full_name AS display_name,
+        p.edu_email,
+        program.name AS program_name,
+        school.name AS school_name,
+        contract.work_schedule,
+        contract.modality
+      FROM core.person p
+      LEFT JOIN organigrama.org_chart_person_override person_override
+        ON person_override.version_id = $3
+       AND person_override.person_id = p.id
+      INNER JOIN core.role job_role
+        ON job_role.id = COALESCE(person_override.role_id_override, p.role_id)
+      LEFT JOIN core.program program ON program.id = p.program_id
+      LEFT JOIN core.school school
+        ON school.id = COALESCE(program.school_id, p.school_id)
+      LEFT JOIN core.contract_type contract ON contract.id = p.contract_type_id
+      WHERE p.is_active = TRUE
+        AND UPPER(TRIM(job_role.name)) = $4
+        AND COALESCE(p.full_name, '') NOT ILIKE 'VACANTE%'
+        AND ($2::boolean = TRUE OR p.id = ANY($1::bigint[]))
+      ORDER BY p.id ASC
+      `,
+      [allowedIds, hasGlobalAccess, versionId, TEACHER_ROLE_NAME],
+    );
+    const hidden = this.hiddenBranch
+      ? await this.hiddenBranch.getHiddenPersonIds(versionId)
+      : null;
+    const profiles: SearchableProfile[] = [];
+    for (const row of rows ?? []) {
+      if (hidden?.has(String(row.person_id ?? '').trim())) continue;
+      const profile = buildTeacherProfile(row);
+      if (profile) profiles.push(profile);
+    }
+    return profiles;
   }
 
   private async getAllowedPersonIds(
@@ -598,6 +658,11 @@ export class CompetencyPeopleSearchService {
 
   usableSpecialties(field: PresentationField): PresentationSpecialty[] {
     return field.specialties.filter((specialty) => {
+      // «Docencia»: especialidad de las skills primarias de docentes, válida
+      // en cualquier campo (los perfiles MC1 nunca la traen).
+      if (specialty.code === TEACHING_SPECIALTY.code) {
+        return FIELD_BY_CODE.has(field.code);
+      }
       const catalogEntry = SPECIALTY_BY_CODE.get(specialty.code);
       return catalogEntry?.parentField === field.code;
     });

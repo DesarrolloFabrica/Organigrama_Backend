@@ -150,6 +150,33 @@ const LOCATIONS: Record<string, PersonLocationDto[]> = {
   '17': [],
 };
 
+/** Docentes sintéticos: programa, escuela y contrato (`core.*`). */
+function teacher(
+  personId: string,
+  program: string | null,
+  school: string | null,
+): Record<string, string | null> {
+  return {
+    person_id: personId,
+    display_name: `Docente ${personId}`,
+    edu_email: `d${personId}@example.test`,
+    program_name: program,
+    school_name: school,
+    work_schedule: 'DOCENTES TIEMPO COMPLETO',
+    modality: 'VIRTUAL',
+  };
+}
+
+const TEACHER_ROWS = [
+  teacher('21', 'INGENIERIA DE SISTEMAS', 'INGENIERIA'),
+  teacher('22', 'DISEÑO GRAFICO', 'BELLAS ARTES'),
+  // Programa que no está en la tabla: el campo sale de su escuela.
+  teacher('23', 'ANIMACION DIGITAL', 'BELLAS ARTES'),
+  teacher('24', null, null),
+  teacher('25', 'CIENCIAS BASICAS', 'TRANSVERSALES'),
+];
+const SISTEMAS = key(SE, 'DOCENCIA', 'programa-ingenieria-de-sistemas');
+
 describe('CompetencyTreeSearchService', () => {
   let dataSource: {
     query: jest.Mock<Promise<unknown[]>, [string, unknown[]]>;
@@ -166,6 +193,9 @@ describe('CompetencyTreeSearchService', () => {
     original_name: string | null;
   }>;
   const isCvQuery = (sql: string) => sql.includes('cv_extraction');
+  /** Universo de docentes (`loadAuthorizedTeacherProfiles`). */
+  const isTeacherQuery = (sql: string) => sql.includes('core.program');
+  let teacherRows: Array<Record<string, string | null>>;
   const queriesOf = (kind: 'profiles' | 'cv') =>
     dataSource.query.mock.calls.filter(
       ([sql]) => isCvQuery(sql) === (kind === 'cv'),
@@ -174,6 +204,7 @@ describe('CompetencyTreeSearchService', () => {
   beforeEach(() => {
     rows = ROWS;
     cvRows = [];
+    teacherRows = TEACHER_ROWS;
     dataSource = {
       query: jest.fn((sql: string, params: unknown[]) => {
         if (isCvQuery(sql)) {
@@ -185,10 +216,11 @@ describe('CompetencyTreeSearchService', () => {
         }
         // Igual que la consulta real: sin acceso global, solo los permitidos.
         const [allowed, global] = params as [string[], boolean, string];
+        const source: unknown[] = isTeacherQuery(sql) ? teacherRows : rows;
         return Promise.resolve(
           global
-            ? rows
-            : rows.filter((r) =>
+            ? source
+            : source.filter((r) =>
                 allowed.includes((r as { person_id: string }).person_id),
               ),
         );
@@ -935,6 +967,112 @@ describe('CompetencyTreeSearchService', () => {
       );
       const res = await service.search(admin, 'v1', { terms: 'IA' });
       expect(ids(res.people)).toEqual(['12']);
+    });
+  });
+
+  describe('docentes: una skill primaria por programa', () => {
+    const docentes = { population: 'docentes' };
+
+    it('el autocompletado de docentes usa su universo y su skill primaria', async () => {
+      const res = await service.skillCatalog(admin, 'v1', {
+        q: 'sistemas',
+        ...docentes,
+      });
+      expect(res.query.population).toBe('docentes');
+      expect(res.authorizedUniverseTotal).toBe(5);
+      expect(res.skills[0]).toMatchObject({
+        key: SISTEMAS,
+        domain: { code: SE, label: 'Ingeniería de software' },
+        specialty: { code: 'DOCENCIA', label: 'Docencia' },
+        skill: { label: 'Ingeniería de Sistemas' },
+        count: 1,
+      });
+      // Programa fuera de la tabla: campo de su escuela, nombre del programa.
+      const all = await service.skillCatalog(admin, 'v1', {
+        limit: 50,
+        ...docentes,
+      });
+      const byLabel = new Map(all.skills.map((s) => [s.skill.label, s]));
+      expect(byLabel.get('Animacion digital')?.domain.code).toBe(
+        'VISUAL_DESIGN',
+      );
+      expect(byLabel.get('Programa sin registrar')?.domain.code).toBe(
+        'EDUCATION',
+      );
+      expect(
+        byLabel.get('Ciencias Básicas (Matemáticas, Física y Estadística)')
+          ?.domain.code,
+      ).toBe('EDUCATION');
+    });
+
+    it('el personal administrativo no cambia y no ve skills de docentes', async () => {
+      const res = await service.skillCatalog(admin, 'v1', { q: 'sistemas' });
+      expect(res.query.population).toBe('administrativos');
+      expect(res.authorizedUniverseTotal).toBe(ROWS.length);
+      expect(res.skills.some((s) => s.specialty.code === 'DOCENCIA')).toBe(
+        false,
+      );
+      const crossed = await service.search(admin, 'v1', { skills: SISTEMAS });
+      expect(crossed.warnings).toEqual([
+        { code: 'SKILL_INVALID', value: SISTEMAS },
+      ]);
+    });
+
+    it('busca docentes por skill, término y contexto «Docencia · área»', async () => {
+      const bySkill = await service.search(admin, 'v1', {
+        skills: SISTEMAS,
+        ...docentes,
+      });
+      expect(bySkill.query.population).toBe('docentes');
+      expect(ids(bySkill.people)).toEqual(['21']);
+      expect(bySkill.people[0].jobTitle).toBe(
+        'DOCENTE · TIEMPO COMPLETO · VIRTUAL',
+      );
+      const byTerm = await service.search(admin, 'v1', {
+        terms: 'matemáticas',
+        ...docentes,
+      });
+      expect(ids(byTerm.people)).toEqual(['25']);
+      const byContext = await service.search(admin, 'v1', {
+        contexts: 'VISUAL_DESIGN|DOCENCIA',
+        ...docentes,
+      });
+      expect(byContext.warnings).toEqual([]);
+      expect(ids(byContext.people)).toEqual(['22', '23']);
+      const everyone = await service.search(admin, 'v1', {
+        terms: 'docencia',
+        ...docentes,
+      });
+      expect(everyone.total).toBe(5);
+    });
+
+    it('respeta el alcance del viewer', async () => {
+      visibility.getVisibleDescendantIds.mockResolvedValue(new Set(['21']));
+      const res = await service.skillCatalog(leader, 'v1', {
+        limit: 50,
+        ...docentes,
+      });
+      expect(res.authorizedUniverseTotal).toBe(1);
+      expect(res.skills.map((s) => s.key)).toEqual([SISTEMAS]);
+      const outside = await service.search(leader, 'v1', {
+        contexts: 'VISUAL_DESIGN|DOCENCIA',
+        ...docentes,
+      });
+      expect(outside.people).toEqual([]);
+    });
+
+    it('no lee hojas de vida y no comparte caché con administrativos', async () => {
+      await service.search(admin, 'v1', { terms: 'docencia', ...docentes });
+      await service.skillCatalog(admin, 'v1', { q: 'docencia', ...docentes });
+      expect(queriesOf('cv')).toHaveLength(0);
+      await service.skillCatalog(admin, 'v1', { q: 'react' });
+      const universes = dataSource.query.mock.calls.filter(
+        ([sql]) => !isCvQuery(sql),
+      );
+      expect(universes.map(([sql]) => isTeacherQuery(sql))).toEqual([
+        true,
+        false,
+      ]);
     });
   });
 });

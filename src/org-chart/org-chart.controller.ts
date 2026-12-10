@@ -198,6 +198,7 @@ export class OrgChartController {
     @Query('pageSize') pageSize?: string,
     @Query('versionId') versionId?: string,
     @Query('versionCode') versionCode?: string,
+    @Query('population') population?: string,
   ): Promise<CompetencyTreeSearchResponseDto> {
     const viewer = buildOrgViewerContext(req);
     const resolvedVersionId = await this.resolveVersion(
@@ -214,6 +215,7 @@ export class OrgChartController {
       q,
       page,
       pageSize,
+      population,
     });
   }
 
@@ -227,6 +229,7 @@ export class OrgChartController {
     @Query('limit') limit?: string,
     @Query('versionId') versionId?: string,
     @Query('versionCode') versionCode?: string,
+    @Query('population') population?: string,
   ): Promise<CompetencyTreeSkillCatalogResponseDto> {
     const viewer = buildOrgViewerContext(req);
     const resolvedVersionId = await this.resolveVersion(
@@ -237,7 +240,7 @@ export class OrgChartController {
     return this.competencyTreeSearchService.skillCatalog(
       viewer,
       resolvedVersionId,
-      { q, domain, specialty, limit },
+      { q, domain, specialty, limit, population },
     );
   }
 
