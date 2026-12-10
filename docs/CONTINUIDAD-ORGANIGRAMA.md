@@ -4,6 +4,16 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 10-dic-2026 (15:44 UTC): menciones del perfil por área en el desplegable de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción** (verificada en Cloud Run el 10-dic-2026, 15:44 UTC):
+>   - backend `organigrama-backend-robusto-7d3e343` (`7d3e343`, rama `feat/skills-fuentes-20261210`, sobre `a58f0bd` = `8a6fc59` + docs) al 100 %, etiqueta `menciones-areas`. Cloud Build `b30f6418`, 7 fotos;
+>   - frontend sin cambios: `organigrama-frontend-robusto-8e77c45` al 100 %. Hay una revisión de frontend `robusto-b5cdd2e` (etiqueta `colores-area`) al 0 % creada por otra sesión; no se tocó.
+> - **Qué cambió:** el autocompletado ofrece, tras las skills del catálogo, una opción por área: ««ia» en herramientas y hoja de vida · Menciones · Ingeniería de software · 2 personas», con el color del área. Al elegirla, el árbol filtra a quienes lo mencionan en esa área. Claves `DOMINIO|MENCION|texto`, validadas y acotadas al alcance. Ver `docs/BUSCADOR-SKILLS-ARBOL.md`.
+> - **Limitación conocida:** con una sola opción de menciones elegida, el frontend `8e77c45` ofrece el enlace al explorador, que busca solo por el dominio (aviso SPECIALTY_INVALID). Se corrige con un ajuste menor del frontend.
+> - **Validación:** jest de `src/org-chart` 861 OK; interfaz local («ia»: 6 áreas; «excel»: 24 personas en 6 áreas); candidata con 51 campos iguales a `8a6fc59`; arranque con reintentos de conexión a la base (la primera instancia se relanzó y la segunda conectó); salud 200, 401 sin sesión, dev-login 404, CORS 204.
+> - **Base para los próximos despliegues:** cualquier rama de backend debe contener `7d3e343`.
+> - **Reversión:** solo el backend, `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-8a6fc59=100 --region=us-central1 --project=it-fab-contenido-edu-5` (etiqueta `menciones`).
+
 > **Actualización del 10-dic-2026 (tarde): términos del buscador de skills también por herramientas del perfil y hoja de vida, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción** (verificada en Cloud Run el 10-dic-2026, 14:59 UTC):
 >   - backend `organigrama-backend-robusto-8a6fc59` (`8a6fc59`, rama `feat/skills-fuentes-20261210`, sobre `66167dd` = `d1d111b` + docs) al 100 %, etiqueta `menciones`. Cloud Build `82edf677`, 7/7 fotos;
