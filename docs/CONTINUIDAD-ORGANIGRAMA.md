@@ -4,6 +4,18 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 10-dic-2026: escritura progresiva y siglas en el buscador de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción** (verificada en Cloud Run el 10-dic-2026, 13:23 UTC):
+>   - backend `organigrama-backend-robusto-d1d111b` (`d1d111b`, rama `feat/skills-siglas-20261210`, sobre `fcd7c64` = `79840ee` + docs) al 100 %, etiqueta `siglas`. Imagen `sha256:099dd0e3…`, Cloud Build `f723e979`, 7/7 fotos;
+>   - frontend sin cambios: `organigrama-frontend-robusto-8e77c45` al 100 %, etiqueta `coordinadores`.
+> - **Qué cambió:** solo el comparador del autocompletado de skills. Al escribir «inteligencia», «intel» o «inteligencia a» ya aparecen las skills de IA; las frases de 3 o más palabras buscan también sus siglas; el léxico `2026-12-10.1` incluye las siglas del catálogo. Las reglas nuevas solo agregan resultados. Detalle y calibración en `docs/BUSCADOR-SKILLS-ARBOL.md`. Sin migraciones ni cambios de frontend.
+> - **Validación:**
+>   - jest de `src/org-chart`: 835 OK;
+>   - revisión candidata con 51 campos de configuración iguales a `79840ee` (incluye `EVAL_DB_*`, JWT v1 y `PDF_*`);
+>   - 7 fotos indexadas; salud 200; 401 sin sesión; dev-login 404; CORS del frontend productivo 204.
+> - **Base para los próximos despliegues:** cualquier rama de backend debe contener `d1d111b`.
+> - **Reversión:** solo el backend, `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-79840ee=100` (etiqueta `coordinadores`). El frontend no se toca. No hay datos que revertir.
+
 > **Actualización del 9-dic-2026 (tarde): competencias para coordinadores, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción:**
 >   - backend `organigrama-backend-robusto-79840ee` al 100 %, etiqueta `coordinadores`, con la misma configuración que `78deab9-eval` (incluye `EVAL_DB_*` y el secreto);
