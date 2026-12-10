@@ -63,11 +63,16 @@ import {
 } from './competency-tree-skill-search';
 import {
   MENTION_DOMAIN,
+  MENTION_SPECIALTY_CODE,
   buildProfileMentions,
   describeMentionSources,
+  groupMentionsByArea,
+  mentionAreaKey,
   mentionSources,
+  parseMentionKey,
   rankProfileMentions,
   type CvSkillMention,
+  type MentionArea,
   type ProfileMention,
   type RankedMention,
 } from './competency-tree-profile-mentions';
@@ -236,9 +241,39 @@ export class CompetencyTreeSearchService {
 
     // 2a. Claves de skill: exactas y existentes en el universo autorizado.
     const selected: CatalogEntry[] = [];
+    // Menciones del perfil: solo si hay términos o criterios de menciones.
+    const mentions =
+      rawTerms.length > 0 || rawKeys.some((raw) => parseMentionKey(raw))
+        ? await this.getMentions(viewer, versionId)
+        : [];
+    const selectedMentions: Array<{
+      ref: CompetencyTreeSkillRefDto;
+      area: MentionArea;
+    }> = [];
+    const skillRefs: CompetencyTreeSkillRefDto[] = [];
     for (const [i, raw] of rawKeys.entries()) {
       if (i >= MAX_TREE_SKILLS || budget <= 0) {
         warnings.push({ code: 'TOO_MANY_SKILLS', value: raw });
+        continue;
+      }
+      // Criterio de menciones de un área (`DOMINIO|MENCION|texto`).
+      const mention = parseMentionKey(raw);
+      if (mention) {
+        const area = this.resolveMentionArea(
+          mentions,
+          mention.domainCode,
+          mention.text,
+        );
+        if (!area) {
+          warnings.push({ code: 'SKILL_INVALID', value: raw });
+          continue;
+        }
+        const ref = this.toMentionAreaRef(mention.domainCode, mention.text);
+        if (!selectedMentions.some((item) => item.ref.key === ref.key)) {
+          selectedMentions.push({ ref, area });
+          skillRefs.push(ref);
+          budget -= 1;
+        }
         continue;
       }
       const identity = parseSkillKey(raw);
@@ -254,10 +289,10 @@ export class CompetencyTreeSearchService {
       }
       if (!selected.includes(entry)) {
         selected.push(entry);
+        skillRefs.push(this.toSkillRef(entry));
         budget -= 1;
       }
     }
-    const skillRefs = selected.map((entry) => this.toSkillRef(entry));
 
     // 2b. Contextos: taxonomía pública del catálogo MC1.
     const contexts: ContextIdentity[] = [];
@@ -280,8 +315,6 @@ export class CompetencyTreeSearchService {
     // 2c. Términos: se resuelven con el mismo buscador del autocompletado,
     // sobre el catálogo autorizado y las menciones de esos mismos perfiles
     // (nunca revelan skills ni personas fuera de U0).
-    const mentions =
-      rawTerms.length > 0 ? await this.getMentions(viewer, versionId) : [];
     const terms: ResolvedTerm[] = [];
     for (const text of rawTerms) {
       if (budget <= 0) {
@@ -335,7 +368,11 @@ export class CompetencyTreeSearchService {
         skillCodes: [],
       });
     }
-    if (queries.length === 0 && terms.length === 0) {
+    if (
+      queries.length === 0 &&
+      terms.length === 0 &&
+      selectedMentions.length === 0
+    ) {
       return empty(criteria, profiles.length);
     }
 
@@ -347,6 +384,9 @@ export class CompetencyTreeSearchService {
           (query) => this.engine.findMatchingFields(profile, query).length > 0,
         ) &&
         terms.every((term) => term.people.has(profile.personId)) &&
+        selectedMentions.every((item) =>
+          item.area.people.has(profile.personId),
+        ) &&
         nameMatches(profile.displayName, q),
     );
 
@@ -384,36 +424,37 @@ export class CompetencyTreeSearchService {
           displayName: profile.displayName,
           jobTitle: profile.jobTitle,
           matchedSkills,
-          matchedTerms: terms.map((term) => {
-            // Primero sus skills del catálogo; después sus menciones.
-            const own = [
-              ...term.ranked
-                .filter((item) => item.entry.people.has(profile.personId))
-                .map((item) => ({
-                  key: item.ref.key,
-                  label: item.ref.skill.label,
-                })),
-              ...term.mentions.flatMap((item) => {
-                const sources = item.mention.people.get(profile.personId);
-                if (!sources) return [];
-                const from = (['tool', 'cv'] as const)
-                  .filter((source) => sources.has(source))
-                  .map((source) => MENTION_SOURCE_SHORT[source])
-                  .join(' y ');
-                return [
-                  {
-                    key: item.mention.key,
-                    label: `${item.mention.label} (${from})`,
-                  },
-                ];
-              }),
-            ];
-            return {
-              text: term.text,
-              skills: own.slice(0, PERSON_TERM_SKILLS_LISTED),
-              total: own.length,
-            };
-          }),
+          matchedTerms: [
+            ...terms.map((term) => {
+              // Primero sus skills del catálogo; después sus menciones.
+              const own = [
+                ...term.ranked
+                  .filter((item) => item.entry.people.has(profile.personId))
+                  .map((item) => ({
+                    key: item.ref.key,
+                    label: item.ref.skill.label,
+                  })),
+                ...this.personMentions(term.mentions, profile.personId),
+              ];
+              return {
+                text: term.text,
+                skills: own.slice(0, PERSON_TERM_SKILLS_LISTED),
+                total: own.length,
+              };
+            }),
+            // Criterios de menciones de un área: qué menciona la persona.
+            ...selectedMentions.map((item) => {
+              const own = this.personMentions(
+                item.area.mentions,
+                profile.personId,
+              );
+              return {
+                text: item.ref.skill.code,
+                skills: own.slice(0, PERSON_TERM_SKILLS_LISTED),
+                total: own.length,
+              };
+            }),
+          ],
           group: toCoordinationRef(locations[0] ?? null),
           locations: locations.map((location) => ({
             nodeKey: location.nodeKey,
@@ -528,18 +569,46 @@ export class CompetencyTreeSearchService {
     // menciones, igual que lo resolverá `search(terms=q)`; el filtro avanzado
     // es otro criterio. Con una sola skill y sin menciones basta la opción.
     let term: CompetencyTreeSkillCatalogResponseDto['term'] = null;
+    // Después de las skills: una opción por área con las personas que lo
+    // mencionan en herramientas u hoja de vida, con el color de esa área.
+    let mentionOptions: CompetencyTreeSkillOptionDto[] = [];
     if (query.terms.length > 0) {
+      const text = rawQ.replace(/\s+/g, ' ');
       const mentioned = rankProfileMentions(
         await this.getMentions(viewer, versionId),
         query,
       );
       if (ranked.length >= 2 || mentioned.length > 0) {
         term = {
-          text: rawQ.replace(/\s+/g, ' '),
+          text,
           skillCount: ranked.length + mentioned.length,
           peopleCount: this.termPeople(ranked, mentioned).size,
         };
       }
+      mentionOptions = groupMentionsByArea(mentioned)
+        .filter(
+          (area) =>
+            !context.specialtyCode &&
+            (!context.domainCode || area.domainCode === context.domainCode),
+        )
+        .map((area) => ({
+          ...this.toMentionAreaRef(area.domainCode, text),
+          count: area.people.size,
+          ambiguousLabel: false,
+          // Las menciones que más personas comparten, como «por «…»».
+          match: [...area.mentions]
+            .sort(
+              (left, right) =>
+                right.mention.people.size - left.mention.people.size ||
+                right.score - left.score,
+            )
+            .slice(0, 2)
+            .map((item) => ({
+              term: text,
+              field: 'skill' as const,
+              via: item.mention.label,
+            })),
+        }));
     }
 
     const toFacet = (map: Map<string, Set<string>>) => [...map.entries()];
@@ -568,8 +637,8 @@ export class CompetencyTreeSearchService {
           };
         })
         .sort((a, b) => b.count - a.count || compareNames(a.label, b.label)),
-      skills: filtered.slice(0, limit).map(toOption),
-      totalSkills: filtered.length,
+      skills: [...filtered.map(toOption), ...mentionOptions].slice(0, limit),
+      totalSkills: filtered.length + mentionOptions.length,
       contexts:
         query.terms.length > 0
           ? this.rankContexts(query, domainPeople, allSpecialtyPeople)
@@ -708,17 +777,47 @@ export class CompetencyTreeSearchService {
           }`,
         );
       }
-      const tools = profiles.flatMap((profile) =>
-        this.engine.usableFields(profile).flatMap((field) =>
+      // Área de cada persona para su hoja de vida: su campo principal.
+      const primaryDomain = new Map<string, string>();
+      const tools = profiles.flatMap((profile) => {
+        const fields = this.engine.usableFields(profile);
+        const primary =
+          fields.find((field) => field.role === 'PRIMARY') ?? fields[0];
+        if (primary) primaryDomain.set(profile.personId, primary.code);
+        return fields.flatMap((field) =>
           (field.tools ?? []).map((tool) => ({
             personId: profile.personId,
             tool,
+            domainCode: field.code,
           })),
-        ),
+        );
+      });
+      return buildProfileMentions(
+        tools,
+        cvSkills,
+        allowed,
+        (personId) => primaryDomain.get(personId) ?? null,
       );
-      return buildProfileMentions(tools, cvSkills, allowed);
     });
     return universe.mentions;
+  }
+
+  /** Menciones de una persona, con su fuente: «ChatGPT (herramienta)». */
+  private personMentions(
+    mentions: RankedMention[],
+    personId: string,
+  ): Array<{ key: string; label: string }> {
+    return mentions.flatMap((item) => {
+      const sources = item.mention.people.get(personId);
+      if (!sources) return [];
+      const from = (['tool', 'cv'] as const)
+        .filter((source) => sources.has(source))
+        .map((source) => MENTION_SOURCE_SHORT[source])
+        .join(' y ');
+      return [
+        { key: item.mention.key, label: `${item.mention.label} (${from})` },
+      ];
+    });
   }
 
   /** Personas de las skills y de las menciones de un término. */
@@ -737,20 +836,65 @@ export class CompetencyTreeSearchService {
   }
 
   /**
-   * Una mención con la forma de una skill para la interfaz, en un dominio
-   * sintético (`MENTION_DOMAIN`); su clave nunca es una clave de skill.
+   * Una mención con la forma de una skill para la interfaz, en el área de su
+   * campo (la interfaz la pinta con ese color). La «especialidad» dice la
+   * fuente. Su clave es la del criterio de menciones de esa área.
    */
   private toMentionRef(mention: ProfileMention): CompetencyTreeSkillRefDto {
-    const sources = mentionSources(mention);
     return {
       key: mention.key,
-      domain: { ...MENTION_DOMAIN },
+      domain: this.mentionDomainLabel(mention.domainCode),
       specialty: {
-        code: [...sources].sort().join('+').toUpperCase(),
-        label: describeMentionSources(sources),
+        code: MENTION_SPECIALTY_CODE,
+        label: describeMentionSources(mentionSources(mention)),
       },
-      skill: { code: mention.key, label: mention.label },
+      skill: {
+        code: mention.key.split('|').slice(2).join('|'),
+        label: mention.label,
+      },
     };
+  }
+
+  /**
+   * El criterio elegible de menciones de un área para un texto: las personas
+   * de esa área que lo mencionan en sus herramientas o su hoja de vida.
+   */
+  private toMentionAreaRef(
+    domainCode: string,
+    text: string,
+  ): CompetencyTreeSkillRefDto {
+    const clean = text.replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+    return {
+      key: mentionAreaKey(domainCode, clean),
+      domain: this.mentionDomainLabel(domainCode),
+      specialty: { code: MENTION_SPECIALTY_CODE, label: 'Menciones' },
+      skill: {
+        code: clean,
+        label: `«${clean}» en herramientas y hoja de vida`,
+      },
+    };
+  }
+
+  /**
+   * Personas de un área que mencionan un texto, con las menciones que lo
+   * cumplen; `null` si nadie de esa área lo menciona.
+   */
+  private resolveMentionArea(
+    mentions: ProfileMention[],
+    domainCode: string,
+    text: string,
+  ): MentionArea | null {
+    const ranked = rankProfileMentions(
+      mentions.filter((mention) => mention.domainCode === domainCode),
+      parseSkillQuery(text),
+    );
+    return groupMentionsByArea(ranked)[0] ?? null;
+  }
+
+  private mentionDomainLabel(code: string): CompetencyTreeLabelDto {
+    return code === MENTION_DOMAIN.code
+      ? { ...MENTION_DOMAIN }
+      : (this.domainLabel(code) as CompetencyTreeLabelDto);
   }
 
   private getUniverse(

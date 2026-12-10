@@ -1,20 +1,23 @@
 /**
  * Menciones del perfil para el buscador de skills (10-dic-2026).
  *
- * Además de las skills consolidadas del perfil MC1 (el catálogo), un término
- * libre («IA», «Excel») busca en lo que el perfil y la hoja de vida dicen y la
- * consolidación no conservó como skill:
+ * Además de las skills consolidadas del perfil MC1 (el catálogo), lo que se
+ * escribe («IA», «Excel») busca en lo que el perfil y la hoja de vida dicen y
+ * la consolidación no conservó como skill:
  *
  * - `tool`: las herramientas del perfil MC1 (`fields[].tools`) de los campos
- *   que el explorador usa (`usableFields`).
+ *   que el explorador usa (`usableFields`). Su área es la de ese campo.
  * - `cv`: las skills extraídas de la hoja de vida (extracción activa y
- *   terminada): su nombre normalizado y el original, tal como lo escribió la
- *   persona.
+ *   terminada): su nombre normalizado y el original. Su área es el campo
+ *   principal del perfil de la persona.
  *
  * Reglas:
- * - Solo cuentan para los TÉRMINOS (`terms=`, «Todas las skills con «X»»). No
- *   son opciones del autocompletado ni identidades del catálogo: no se pueden
- *   elegir como skill exacta ni cambian el explorador.
+ * - Una mención es un texto EN UN ÁREA: «Inteligencia Artificial» de los
+ *   perfiles de software y la de los de diseño son dos menciones, cada una con
+ *   el color de su área.
+ * - Criterio elegible por área (`DOMINIO|MENCION|texto`): las personas de esa
+ *   área que mencionan lo escrito. Se resuelve en cada consulta, como un
+ *   término; no es una identidad del catálogo MC1 ni cambia el explorador.
  * - Coinciden solo por palabras completas (`indexMentionDocument`), con el
  *   mismo léxico que las skills.
  * - Personas: solo las del universo autorizado (`U0`) que ya cargó el motor.
@@ -42,9 +45,17 @@ export type CvSkillMention = {
   originalName: string | null;
 };
 
+/** Una herramienta del perfil MC1, con el campo (área) en que aparece. */
+export type ToolMention = {
+  personId: string;
+  tool: string;
+  domainCode: string;
+};
+
 export type ProfileMention = {
-  /** `mencion|<texto normalizado>`; nunca es una clave de skill del catálogo. */
+  /** `DOMINIO|MENCION|texto`: el criterio de esa área para ese texto. */
   key: string;
+  domainCode: string;
   label: string;
   doc: IndexedSkillDocument;
   /** Persona → fuentes en que la menciona. */
@@ -57,8 +68,17 @@ export type RankedMention = {
   match: SkillTermMatch[];
 };
 
-export const MENTION_KEY_PREFIX = 'mencion|';
-/** Dominio sintético de las menciones en las respuestas (no es de MC1). */
+/** Menciones de un área que cumplen una consulta: una opción elegible. */
+export type MentionArea = {
+  domainCode: string;
+  mentions: RankedMention[];
+  people: Set<string>;
+  score: number;
+};
+
+/** Segmento central de la clave de un criterio de menciones. */
+export const MENTION_SPECIALTY_CODE = 'MENCION';
+/** Área de quien no tiene campo utilizable en su perfil (no es de MC1). */
 export const MENTION_DOMAIN = {
   code: 'MENCIONES_PERFIL',
   label: 'Perfil y hoja de vida',
@@ -75,7 +95,8 @@ const SOURCE_LABEL: Record<ProfileMentionSource, string> = {
 const collator = new Intl.Collator('es', { sensitivity: 'base' });
 
 type Draft = {
-  key: string;
+  domainCode: string;
+  normalized: string;
   labels: string[];
   names: Set<string>;
   people: Map<string, Set<ProfileMentionSource>>;
@@ -83,11 +104,29 @@ type Draft = {
 
 function mentionText(value: string | null | undefined): string | null {
   const text = String(value ?? '')
+    .replace(/\|/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length >= MIN_MENTION_LENGTH && text.length <= MAX_MENTION_LENGTH
     ? text
     : null;
+}
+
+/** Clave del criterio de menciones de un área para un texto. */
+export function mentionAreaKey(domainCode: string, text: string): string {
+  return `${domainCode}|${MENTION_SPECIALTY_CODE}|${mentionText(text) ?? ''}`;
+}
+
+/** `{ domainCode, text }` si la clave es de menciones; si no, `null`. */
+export function parseMentionKey(
+  key: string,
+): { domainCode: string; text: string } | null {
+  const parts = String(key ?? '').split('|');
+  if (parts.length < 3 || parts[1] !== MENTION_SPECIALTY_CODE) return null;
+  const domainCode = parts[0].trim();
+  const text = mentionText(parts.slice(2).join(' '));
+  if (!/^[A-Z][A-Z0-9_]*$/.test(domainCode) || !text) return null;
+  return { domainCode, text };
 }
 
 /** El nombre más repetido; a igualdad, el primero en orden alfabético. */
@@ -100,25 +139,33 @@ function stableLabel(labels: string[]): string {
 }
 
 /**
- * Menciones de las personas del universo, unificadas por texto normalizado:
- * «Moodle» como herramienta y como skill de la hoja de vida es una mención.
+ * Menciones de las personas del universo, unificadas por área y texto
+ * normalizado: «Moodle» como herramienta y como skill de la hoja de vida, en
+ * la misma área, es una mención.
+ *
+ * `cvDomainOf` da el área de las skills de la hoja de vida de una persona.
  */
 export function buildProfileMentions(
-  tools: Iterable<{ personId: string; tool: string }>,
+  tools: Iterable<ToolMention>,
   cvSkills: Iterable<CvSkillMention>,
   allowedPersonIds: ReadonlySet<string>,
+  cvDomainOf: (personId: string) => string | null = () => null,
 ): ProfileMention[] {
   const drafts = new Map<string, Draft>();
   const add = (
     personId: string,
+    domainCode: string | null,
     source: ProfileMentionSource,
     label: string | null,
     alias: string | null,
   ) => {
     if (!label || !allowedPersonIds.has(personId)) return;
-    const key = `${MENTION_KEY_PREFIX}${normalizeSearchText(label)}`;
-    const draft = drafts.get(key) ?? {
-      key,
+    const area = domainCode || MENTION_DOMAIN.code;
+    const normalized = normalizeSearchText(label);
+    const id = `${area}|${normalized}`;
+    const draft = drafts.get(id) ?? {
+      domainCode: area,
+      normalized,
       labels: [],
       names: new Set<string>(),
       people: new Map<string, Set<ProfileMentionSource>>(),
@@ -129,22 +176,28 @@ export function buildProfileMentions(
     const sources = draft.people.get(personId) ?? new Set();
     sources.add(source);
     draft.people.set(personId, sources);
-    drafts.set(key, draft);
+    drafts.set(id, draft);
   };
 
-  for (const { personId, tool } of tools) {
-    const text = mentionText(tool);
-    add(personId, 'tool', text, null);
+  for (const { personId, tool, domainCode } of tools) {
+    add(personId, domainCode, 'tool', mentionText(tool), null);
   }
   for (const skill of cvSkills) {
     const name = mentionText(skill.name) ?? mentionText(skill.originalName);
-    add(skill.personId, 'cv', name, mentionText(skill.originalName));
+    add(
+      skill.personId,
+      cvDomainOf(skill.personId),
+      'cv',
+      name,
+      mentionText(skill.originalName),
+    );
   }
 
   return [...drafts.values()].map((draft) => {
     const label = stableLabel(draft.labels);
     return {
-      key: draft.key,
+      key: mentionAreaKey(draft.domainCode, draft.normalized),
+      domainCode: draft.domainCode,
       label,
       doc: indexMentionDocument({ label, names: [...draft.names] }),
       people: draft.people,
@@ -187,7 +240,7 @@ function mentionQuery(query: ParsedSkillQuery): ParsedSkillQuery {
 
 /**
  * Menciones que cumplen la consulta, por puntuación, personas y etiqueta.
- * Sin términos no hay menciones: solo cuentan para un término escrito.
+ * Sin términos no hay menciones: solo cuentan para un texto escrito.
  */
 export function rankProfileMentions(
   mentions: Iterable<ProfileMention>,
@@ -207,6 +260,33 @@ export function rankProfileMentions(
       right.mention.people.size - left.mention.people.size ||
       collator.compare(left.mention.label, right.mention.label) ||
       collator.compare(left.mention.key, right.mention.key),
+  );
+}
+
+/**
+ * Menciones agrupadas por área: una opción por área, con sus personas y la
+ * mejor puntuación. Orden: personas, puntuación y código de área.
+ */
+export function groupMentionsByArea(ranked: RankedMention[]): MentionArea[] {
+  const areas = new Map<string, MentionArea>();
+  for (const item of ranked) {
+    const code = item.mention.domainCode;
+    const area = areas.get(code) ?? {
+      domainCode: code,
+      mentions: [],
+      people: new Set<string>(),
+      score: 0,
+    };
+    area.mentions.push(item);
+    for (const person of item.mention.people.keys()) area.people.add(person);
+    area.score = Math.max(area.score, item.score);
+    areas.set(code, area);
+  }
+  return [...areas.values()].sort(
+    (left, right) =>
+      right.people.size - left.people.size ||
+      right.score - left.score ||
+      collator.compare(left.domainCode, right.domainCode),
   );
 }
 

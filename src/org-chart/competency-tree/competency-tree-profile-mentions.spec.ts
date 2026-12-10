@@ -5,9 +5,15 @@
 import {
   buildProfileMentions,
   describeMentionSources,
+  groupMentionsByArea,
+  mentionAreaKey,
+  parseMentionKey,
   rankProfileMentions,
 } from './competency-tree-profile-mentions';
 import { parseSkillQuery } from './competency-tree-skill-search';
+
+const SE = 'SOFTWARE_ENGINEERING';
+const VD = 'VISUAL_DESIGN';
 
 /** Una persona por herramienta, para ver qué menciones encuentra cada consulta. */
 const TOOLS = [
@@ -42,7 +48,7 @@ const TOOLS = [
 ];
 
 const MENTIONS = buildProfileMentions(
-  TOOLS.map((tool, i) => ({ personId: String(i + 1), tool })),
+  TOOLS.map((tool, i) => ({ personId: String(i + 1), tool, domainCode: SE })),
   [],
   new Set(TOOLS.map((_, i) => String(i + 1))),
 );
@@ -57,18 +63,20 @@ describe('menciones del perfil', () => {
     it('unifica por texto normalizado y guarda las fuentes por persona', () => {
       const mentions = buildProfileMentions(
         [
-          { personId: '1', tool: 'Moodle' },
-          { personId: '2', tool: 'moodle ' },
+          { personId: '1', tool: 'Moodle', domainCode: SE },
+          { personId: '2', tool: 'moodle ', domainCode: SE },
         ],
         [
           { personId: '2', name: 'Moodle', originalName: 'plataforma Moodle' },
           { personId: '3', name: 'MOODLE', originalName: null },
         ],
         new Set(['1', '2', '3']),
+        () => SE,
       );
       expect(mentions).toHaveLength(1);
       const [moodle] = mentions;
-      expect(moodle.key).toBe('mencion|moodle');
+      expect(moodle.key).toBe(`${SE}|MENCION|moodle`);
+      expect(moodle.domainCode).toBe(SE);
       expect(moodle.label).toBe('Moodle');
       expect([...moodle.people.keys()].sort()).toEqual(['1', '2', '3']);
       expect([...moodle.people.get('2')!].sort()).toEqual(['cv', 'tool']);
@@ -77,13 +85,61 @@ describe('menciones del perfil', () => {
       );
     });
 
+    it('separa la misma mención por área: herramienta en su campo, hoja de vida en el campo principal', () => {
+      const mentions = buildProfileMentions(
+        [
+          { personId: '1', tool: 'ChatGPT', domainCode: SE },
+          { personId: '2', tool: 'ChatGPT', domainCode: VD },
+        ],
+        [
+          { personId: '3', name: 'ChatGPT', originalName: null },
+          { personId: '4', name: 'ChatGPT', originalName: null },
+        ],
+        new Set(['1', '2', '3', '4']),
+        (personId) => (personId === '3' ? VD : null),
+      );
+      const byKey = new Map(
+        mentions.map((m) => [m.key, [...m.people.keys()].sort()]),
+      );
+      expect(byKey).toEqual(
+        new Map([
+          [`${SE}|MENCION|chatgpt`, ['1']],
+          [`${VD}|MENCION|chatgpt`, ['2', '3']],
+          // Sin campo utilizable: área sintética.
+          ['MENCIONES_PERFIL|MENCION|chatgpt', ['4']],
+        ]),
+      );
+      const areas = groupMentionsByArea(
+        rankProfileMentions(mentions, parseSkillQuery('IA')),
+      );
+      expect(areas.map((a) => [a.domainCode, a.people.size])).toEqual([
+        [VD, 2],
+        ['MENCIONES_PERFIL', 1],
+        [SE, 1],
+      ]);
+    });
+
+    it('clave del criterio de menciones: ida y vuelta, y rechaza lo que no lo es', () => {
+      expect(mentionAreaKey(SE, ' IA |  generativa ')).toBe(
+        `${SE}|MENCION|IA generativa`,
+      );
+      expect(parseMentionKey(`${SE}|MENCION|IA generativa`)).toEqual({
+        domainCode: SE,
+        text: 'IA generativa',
+      });
+      expect(parseMentionKey(`${SE}|FRONTEND_ENGINEERING|react`)).toBeNull();
+      expect(parseMentionKey(`${SE}|MENCION| `)).toBeNull();
+      expect(parseMentionKey('x|MENCION|IA')).toBeNull();
+      expect(parseMentionKey('mencion|chatgpt')).toBeNull();
+    });
+
     it('descarta personas fuera del universo y textos vacíos o enormes', () => {
       const mentions = buildProfileMentions(
         [
-          { personId: '1', tool: 'Excel' },
-          { personId: '9', tool: 'Python' },
-          { personId: '1', tool: ' ' },
-          { personId: '1', tool: 'x'.repeat(200) },
+          { personId: '1', tool: 'Excel', domainCode: SE },
+          { personId: '9', tool: 'Python', domainCode: SE },
+          { personId: '1', tool: ' ', domainCode: SE },
+          { personId: '1', tool: 'x'.repeat(200), domainCode: SE },
         ],
         [
           {
@@ -192,8 +248,8 @@ describe('menciones del perfil', () => {
     it('«Canva» no es «Canvas LMS»', () => {
       const mentions = buildProfileMentions(
         [
-          { personId: '1', tool: 'Canva' },
-          { personId: '2', tool: 'Canvas LMS' },
+          { personId: '1', tool: 'Canva', domainCode: SE },
+          { personId: '2', tool: 'Canvas LMS', domainCode: SE },
         ],
         [],
         new Set(['1', '2']),
@@ -210,9 +266,9 @@ describe('menciones del perfil', () => {
     it('«programación» no trae «software contable», pero «software» sí', () => {
       const mentions = buildProfileMentions(
         [
-          { personId: '1', tool: 'Software contable' },
-          { personId: '2', tool: 'Python' },
-          { personId: '3', tool: 'Programación de software' },
+          { personId: '1', tool: 'Software contable', domainCode: SE },
+          { personId: '2', tool: 'Python', domainCode: SE },
+          { personId: '3', tool: 'Programación de software', domainCode: SE },
         ],
         [],
         new Set(['1', '2', '3']),

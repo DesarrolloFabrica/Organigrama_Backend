@@ -770,18 +770,22 @@ describe('CompetencyTreeSearchService', () => {
         'ChatGPT',
         'Prompting',
       ]);
+      // Cada mención con el área de su campo (aquí, software).
       expect(
-        term.skills.every(
-          (s) =>
-            s.key.startsWith('mencion|') &&
-            s.domain.code === 'MENCIONES_PERFIL',
-        ),
-      ).toBe(true);
+        term.skills.map((s) => [s.key, s.domain.code, s.specialty.code]),
+      ).toEqual(
+        expect.arrayContaining([
+          [`${SE}|MENCION|chatgpt`, SE, 'MENCION'],
+          [`${SE}|MENCION|prompting`, SE, 'MENCION'],
+        ]),
+      );
       const bruno = res.people.find((p) => p.personId === '12');
       expect(bruno?.matchedTerms).toEqual([
         {
           text: 'IA',
-          skills: [{ key: 'mencion|chatgpt', label: 'ChatGPT (herramienta)' }],
+          skills: [
+            { key: `${SE}|MENCION|chatgpt`, label: 'ChatGPT (herramienta)' },
+          ],
           total: 1,
         },
       ]);
@@ -797,11 +801,14 @@ describe('CompetencyTreeSearchService', () => {
       expect(ids(res.people)).toEqual(['11', '12', '13', '14', '16', '17']);
       const [term] = res.selectedCriteria.terms;
       expect(term.skillCount).toBe(2);
-      expect(term.skills.map((s) => s.key)).toEqual([REACT, 'mencion|react']);
+      expect(term.skills.map((s) => s.key)).toEqual([
+        REACT,
+        `${SE}|MENCION|react`,
+      ]);
       const carla = res.people.find((p) => p.personId === '14');
       expect(carla?.matchedTerms?.[0]).toEqual({
         text: 'react',
-        skills: [{ key: 'mencion|react', label: 'React (herramienta)' }],
+        skills: [{ key: `${SE}|MENCION|react`, label: 'React (herramienta)' }],
         total: 1,
       });
     });
@@ -835,32 +842,88 @@ describe('CompetencyTreeSearchService', () => {
       expect([...params[0]].sort()).toEqual(['11', '13']);
     });
 
-    it('las menciones no son skills elegibles', async () => {
-      const res = await service.search(admin, 'v1', {
-        skills: 'mencion|chatgpt',
-      });
-      expect(res.warnings).toEqual([
-        { code: 'SKILL_KEY_INVALID', value: 'mencion|chatgpt' },
+    it('autocompletado: una opción por área con las personas que lo mencionan, después de las skills', async () => {
+      const catalog = await service.skillCatalog(admin, 'v1', { q: 'IA' });
+      // Ana (11) y Bruno (12): campo principal software.
+      expect(catalog.skills).toEqual([
+        {
+          key: `${SE}|MENCION|IA`,
+          domain: { code: SE, label: anyLabel },
+          specialty: { code: 'MENCION', label: 'Menciones' },
+          skill: { code: 'IA', label: '«IA» en herramientas y hoja de vida' },
+          count: 2,
+          ambiguousLabel: false,
+          match: [
+            { term: 'IA', field: 'skill', via: 'ChatGPT' },
+            { term: 'IA', field: 'skill', via: 'Prompting' },
+          ],
+        },
       ]);
-      const catalog = await service.skillCatalog(admin, 'v1', {
-        q: 'chatgpt',
-      });
-      expect(catalog.skills).toEqual([]);
-      expect(catalog.term).toEqual({
-        text: 'chatgpt',
-        skillCount: 1,
-        peopleCount: 1,
-      });
-    });
-
-    it('autocompletado: con una skill y menciones ofrece el término con todas las personas', async () => {
-      const catalog = await service.skillCatalog(admin, 'v1', { q: 'React' });
-      expect(catalog.skills.map((s) => s.key)).toEqual([REACT]);
-      expect(catalog.term).toEqual({
+      expect(catalog.totalSkills).toBe(1);
+      const react = await service.skillCatalog(admin, 'v1', { q: 'React' });
+      expect(react.skills.map((s) => s.key)).toEqual([
+        REACT,
+        `${SE}|MENCION|React`,
+      ]);
+      expect(react.term).toEqual({
         text: 'React',
         skillCount: 2,
         peopleCount: 6,
       });
+      // Con el filtro avanzado de otra área, no hay opciones de menciones.
+      const other = await service.skillCatalog(admin, 'v1', {
+        q: 'IA',
+        domain: DA,
+      });
+      expect(other.skills).toEqual([]);
+    });
+
+    it('elegir la opción de menciones filtra por esas personas y dice qué menciona cada una', async () => {
+      const res = await service.search(admin, 'v1', {
+        skills: `${SE}|MENCION|IA`,
+      });
+      expect(res.warnings).toEqual([]);
+      expect(ids(res.people)).toEqual(['11', '12']);
+      expect(res.selectedCriteria.skills).toEqual([
+        {
+          key: `${SE}|MENCION|IA`,
+          domain: { code: SE, label: anyLabel },
+          specialty: { code: 'MENCION', label: 'Menciones' },
+          skill: { code: 'IA', label: '«IA» en herramientas y hoja de vida' },
+        },
+      ]);
+      const bruno = res.people.find((p) => p.personId === '12');
+      expect(bruno?.matchedTerms).toEqual([
+        {
+          text: 'IA',
+          skills: [
+            { key: `${SE}|MENCION|chatgpt`, label: 'ChatGPT (herramienta)' },
+          ],
+          total: 1,
+        },
+      ]);
+      // AND con una skill del catálogo.
+      const both = await service.search(admin, 'v1', {
+        skills: [`${SE}|MENCION|IA`, TS],
+      });
+      expect(ids(both.people)).toEqual(['12']);
+    });
+
+    it('criterios de menciones inválidos o fuera del alcance', async () => {
+      const outside = await service.search(leader, 'v1', {
+        skills: `${SE}|MENCION|chatgpt`,
+      });
+      // ChatGPT es de Bruno (12), fuera del alcance del líder.
+      expect(outside.warnings).toEqual([
+        { code: 'SKILL_INVALID', value: `${SE}|MENCION|chatgpt` },
+      ]);
+      expect(outside.people).toEqual([]);
+      const old = await service.search(admin, 'v1', {
+        skills: 'mencion|chatgpt',
+      });
+      expect(old.warnings).toEqual([
+        { code: 'SKILL_KEY_INVALID', value: 'mencion|chatgpt' },
+      ]);
     });
 
     it('si la hoja de vida no se puede leer, sigue con las herramientas', async () => {
