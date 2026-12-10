@@ -291,6 +291,25 @@ No incluye correos, teléfonos, porcentajes ni niveles: solo las skills que coin
    - Entre términos, skills y contextos sigue siendo AND.
    - No es una equivalencia entre skills: el término no se guarda resuelto, y la lista de skills que cubre se muestra en `selectedCriteria.terms` y en cada persona (`matchedTerms`).
 4d. **Tope común.** Skills + contextos + términos suman como máximo 12 (`MAX_TREE_CRITERIA`). Se conservan en ese orden y lo excedente se retira con `TOO_MANY_CRITERIA` (las skills excedentes siguen avisando `TOO_MANY_SKILLS`).
+4e. **Menciones del perfil en los términos** (10-dic-2026, léxico `2026-12-10.2`). Un término también se cumple si la persona lo **menciona** aunque la consolidación MC1 no lo haya conservado como skill.
+   - **Motivo.** Con datos reales, «IA» encontraba 6 personas: la consolidación MC1 descartaba skills de la hoja de vida («inteligencia artificial aplicada al desarrollo», «prompting») y las herramientas del perfil (`fields[].tools`) no se buscaban.
+   - **Fuentes:**
+     - herramientas del perfil MC1 publicado, de los campos que usa el explorador (`usableFields`);
+     - skills extraídas de la hoja de vida: extracción activa y `SUCCEEDED`, inventario `cv_skill` activo, nombre normalizado y nombre original. Son las mismas tablas que ya leen la ficha de competencias y el exportador del directorio.
+     - El texto de **evidencia** de la hoja de vida **no** se usa: es un fragmento literal, más ruidoso y más delicado de exponer.
+   - **Reglas:**
+     - Solo para términos (`terms=`, «Todas las skills con «X»»). No son opciones del autocompletado ni claves de skill: `skills=mencion|…` se rechaza con `SKILL_KEY_INVALID`. El explorador no cambia.
+     - Se unifican por texto normalizado: «Moodle» como herramienta y como skill de la hoja de vida es una sola mención, con sus fuentes.
+     - Solo **palabras completas** (también singular/plural): «excel» no encuentra «excelente», y lo escrito a medias no encuentra menciones (sí skills del catálogo).
+     - Mismo léxico que el catálogo, salvo la forma relacionada «software»: en una hoja de vida suele ser usar un programa («software contable»), no programar.
+     - Solo personas del universo autorizado: la consulta de hoja de vida recibe únicamente los `person_id` de ese universo (una consulta, en la misma caché de 15 s, y solo cuando hay un término).
+     - Si la hoja de vida no se puede leer, el término sigue con las herramientas y queda un aviso en el registro.
+   - **Respuesta** (sin cambios de contrato; el frontend no cambia):
+     - `selectedCriteria.terms[].skillCount` suma skills y menciones; `skills` lista primero las del catálogo. Una mención usa el dominio sintético `MENCIONES_PERFIL` («Perfil y hoja de vida»), su fuente como especialidad («Herramienta del perfil», «Hoja de vida» o ambas) y la clave `mencion|<texto>`. La interfaz la pinta con el área «Otras».
+     - En `matchedTerms` de cada persona, primero sus skills del catálogo y después sus menciones, con la fuente: «ChatGPT (herramienta)», «Prompting (hoja de vida)».
+     - El autocompletado ofrece la fila del término cuando hay 2 o más skills **o** alguna mención: «Excel» no tiene skills en el catálogo y ahora ofrece «Todas las skills con «Excel»» (24 personas en la copia local).
+   - **Léxico `2026-12-10.2`** (herramientas → concepto, en un solo sentido): IA (ChatGPT, Copilot, Gemini, Claude, Midjourney, Runway, ElevenLabs, NotebookLM, prompting…), BI (Power BI, Tableau, Looker Studio, Qlik), ofimática y hojas de cálculo (Excel, PowerPoint, Google Workspace…; nunca «Office» o «Word» solos: «World Office», «WordPress»), frontend y backend (React, Angular, NestJS, Node.js…), lenguajes de programación, bases de datos, editores de video, Blackboard y CRM (solo la sigla). «Canvas» no es plural de «Canva».
+   - **Calibración** (copia local, 121 perfiles autorizados): catálogo sin pérdidas en 105 consultas («front end» 0 → 7). Personas por término, antes → ahora: IA 6 → 36, Excel 0 → 24, ofimática 0 → 39, Python 0 → 12, Power BI 0 → 17, Moodle 0 → 27, CRM 0 → 18, liderazgo 20 → 65, trabajo en equipo 0 → 39, gestión de proyectos 21 → 47.
 5. **Nombre + skills.** Las palabras de `q` deben aparecer todas en el nombre. Se combinan con AND con las skills.
 6. **Universo.** Solo cuentan los perfiles MC1 **publicados**, activos y vigentes de personas activas.
    - Quien no tiene perfil publicado **no se evalúa**: no es «quien carece de la skill».
@@ -392,6 +411,9 @@ Se aplica la misma regla del explorador: autorización, coincidencia, conteos y 
 - **Hasta 12 criterios por búsqueda** (skills, contextos y términos juntos). Los excedentes se retiran con un aviso.
 - **Un término cambia con el catálogo.** Se resuelve en cada consulta: si se publica un perfil con una skill nueva que coincide, el término la incluye. Es lo esperado para una búsqueda general; quien necesite un conjunto fijo debe elegir las skills una a una.
 - **Un término amplio puede cubrir muchas skills** (por ejemplo «educación» cubre todo el dominio). El autocompletado muestra cuántas antes de elegirlo y el chip permite ver la lista.
+- **Menciones (4e): lo que no está escrito no se encuentra.** Si una persona usa IA pero no lo dice ni en sus herramientas ni en su hoja de vida, ninguna extracción la encuentra. Queda para la fase B: palabras clave registradas perfil por perfil por quien conoce el equipo (requiere tabla nueva y autorización).
+- **Menciones: coincidencias literales.** Una palabra completa cuenta aunque el sentido sea otro: «programación» encuentra «Programación académica»; «datos», «Protección de datos personales»; «trabajo en equipo», «Liderazgo de equipos». Las formas del léxico que traían ruido sistemático se retiraron o se excluyeron («software», «Office», «Word», «Canvas»).
+- **Menciones: universo.** Quien tiene hoja de vida extraída pero no perfil MC1 publicado no está en el universo (7 personas en la copia local).
 
 ## 10. Entorno local aislado
 

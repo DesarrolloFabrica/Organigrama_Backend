@@ -20,6 +20,9 @@
  *   palabra exacta («proyecto educativo institucional» → «PEI»). Al revés
  *   (de siglas a frase) no: con el catálogo real solo traía ruido.
  * - Cada coincidencia dice por qué coincidió (`SkillTermMatch`).
+ * - Las menciones del perfil (herramientas y hoja de vida,
+ *   `competency-tree-profile-mentions.ts`) usan este mismo comparador, pero
+ *   solo por palabras completas (`indexMentionDocument`).
  *
  * No decide quién tiene una skill ni cambia identidades: solo ordena y filtra
  * las opciones del catálogo autorizado.
@@ -113,6 +116,11 @@ type IndexedField = {
 export type IndexedSkillDocument = {
   label: string;
   fields: IndexedField[];
+  /**
+   * Solo palabras completas (también singular/plural), sin inicio ni interior
+   * de palabra. Para las menciones del perfil: «excel» no es «excelente».
+   */
+  wholeWords?: boolean;
 };
 
 export type SkillSearchScore = {
@@ -219,15 +227,28 @@ function withoutStopwords(words: string[]): string[] {
   return words.filter((word) => !STOPWORDS.has(word));
 }
 
+/**
+ * Palabras terminadas en «s» que no son plural de otra: «Canvas» (la
+ * plataforma LMS) no es «Canva» (la herramienta de diseño).
+ */
+const NOT_PLURAL = new Set(['canvas']);
+
 /** Singular aproximado (es/en): «diseños» → «diseno», «redes» → «red». */
 function fold(word: string): string {
+  if (NOT_PLURAL.has(word)) return word;
   if (word.length > 4 && word.endsWith('es')) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith('s')) return word.slice(0, -1);
   return word;
 }
 
-function wordScore(query: string, token: string, kind: VariantKind): number {
+function wordScore(
+  query: string,
+  token: string,
+  kind: VariantKind,
+  wholeWords = false,
+): number {
   if (token === query || fold(token) === fold(query)) return EXACT;
+  if (wholeWords) return 0;
   const minPrefix = MIN_PREFIX_LENGTH[kind];
   if (query.length >= minPrefix && token.startsWith(query)) return PREFIX;
   const folded = fold(query);
@@ -253,12 +274,13 @@ function phraseScore(
   words: string[],
   text: string[],
   kind: VariantKind,
+  wholeWords = false,
 ): number {
   let weakest = Infinity;
   for (const word of words) {
     let best = 0;
     for (const token of text) {
-      best = Math.max(best, wordScore(word, token, kind));
+      best = Math.max(best, wordScore(word, token, kind, wholeWords));
       if (best === EXACT) break;
     }
     if (best === 0) return 0;
@@ -571,6 +593,24 @@ export function indexSkillDocument(
 }
 
 /**
+ * Una mención del perfil (herramienta MC1 o skill de la hoja de vida): solo
+ * cuentan sus nombres, con peso 1, y solo por palabras completas. Las
+ * menciones son texto libre y muchas más que las skills del catálogo: el
+ * inicio de palabra traería ruido («excel» → «excelente servicio»).
+ */
+export function indexMentionDocument(doc: {
+  label: string;
+  names: string[];
+}): IndexedSkillDocument {
+  const names = [...new Set([doc.label, ...doc.names].filter(Boolean))];
+  return {
+    label: normalizeSearchText(doc.label),
+    fields: [{ field: 'skill', weight: 1, texts: names.map(textWords) }],
+    wholeWords: true,
+  };
+}
+
+/**
  * Un dominio o una especialidad como sugerencia propia: solo cuenta su
  * nombre y su código, con peso 1. Una especialidad no coincide por el nombre
  * de su dominio («educación» sugiere el dominio, no sus cuatro especialidades).
@@ -657,7 +697,12 @@ function bestVariantMatch(
     const variantWeight = VARIANT_WEIGHT[variant.kind];
     for (const field of doc.fields) {
       for (const text of field.texts) {
-        const raw = phraseScore(variant.words, text, variant.kind);
+        const raw = phraseScore(
+          variant.words,
+          text,
+          variant.kind,
+          doc.wholeWords,
+        );
         if (raw === 0) continue;
         const value = raw * field.weight * variantWeight;
         if (!best || value > best.value) {

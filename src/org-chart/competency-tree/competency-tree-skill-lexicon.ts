@@ -15,7 +15,7 @@
  * normalizan al cargar. Cambiar el léxico exige subir `SKILL_LEXICON_VERSION`
  * y revisar el conjunto de referencia (`competency-tree-skill-search.spec.ts`).
  */
-export const SKILL_LEXICON_VERSION = '2026-12-10.1';
+export const SKILL_LEXICON_VERSION = '2026-12-10.2';
 
 export type SkillLexiconEntry = {
   id: string;
@@ -66,6 +66,37 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'visión por computador',
       'computer vision',
       'chatbot',
+      // 10-dic-2026: formas y herramientas de IA que aparecen en las
+      // herramientas del perfil y en las hojas de vida (datos reales).
+      'prompting',
+      'ingeniería de prompts',
+      'prompt engineering',
+      'modelos de lenguaje',
+      'redes neuronales',
+      'neural networks',
+      'embeddings',
+      'OpenAI',
+      'Copilot',
+      'Gemini',
+      'Claude',
+      'Grok',
+      'Perplexity',
+      'NotebookLM',
+      'Ollama',
+      'Midjourney',
+      'Runway',
+      'DALL-E',
+      'Stable Diffusion',
+      'Leonardo AI',
+      'Krea',
+      'Adobe Firefly',
+      'Sora',
+      'HeyGen',
+      'Hey Gen',
+      'Synthesia',
+      'ElevenLabs',
+      'Fliki',
+      'Suno',
     ],
   },
   // «Desarrollo» es ambiguo (software o desarrollo profesional): busca la
@@ -111,6 +142,29 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'móvil',
       'mobile',
       'DevOps',
+      'Python',
+      'JavaScript',
+      'TypeScript',
+      'Java',
+      'PHP',
+    ],
+  },
+  {
+    id: 'frontend',
+    terms: ['frontend', 'front-end', 'front end'],
+    related: ['React', 'Angular', 'Vue', 'Next.js', 'HTML', 'CSS', 'Tailwind'],
+  },
+  {
+    id: 'backend',
+    terms: ['backend', 'back-end', 'back end'],
+    related: [
+      'NestJS',
+      'Node.js',
+      'Express',
+      'Django',
+      'Laravel',
+      'Spring Boot',
+      '.NET',
     ],
   },
   {
@@ -151,7 +205,7 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
   {
     id: 'base-de-datos',
     terms: ['base de datos', 'bases de datos', 'database', 'databases'],
-    related: ['SQL', 'PostgreSQL', 'MySQL'],
+    related: ['SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'SQL Server', 'MariaDB'],
   },
   {
     id: 'datos',
@@ -167,12 +221,44 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'business intelligence',
       'BI',
       'Power BI',
+      'Tableau',
+      'Looker Studio',
       'tableros',
       'dashboards',
       'estadística',
       'statistics',
       'SQL',
     ],
+  },
+  // 10-dic-2026: herramientas de oficina. «Office» solo no: «World Office» es
+  // un programa contable; tampoco «Word» solo («WordPress»).
+  {
+    id: 'ofimatica',
+    terms: [
+      'ofimática',
+      'herramientas ofimáticas',
+      'Microsoft Office',
+      'paquete office',
+      'suite de office',
+      'pack office',
+      'Office 365',
+      'Microsoft 365',
+    ],
+    related: [
+      'Excel',
+      'Microsoft Word',
+      'PowerPoint',
+      'Outlook',
+      'Google Workspace',
+      'Google Sheets',
+      'Google Docs',
+      'hojas de cálculo',
+    ],
+  },
+  {
+    id: 'hojas-de-calculo',
+    terms: ['hojas de cálculo', 'hoja de cálculo', 'spreadsheets'],
+    related: ['Excel', 'Google Sheets'],
   },
 
   // Diseño.
@@ -238,6 +324,11 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'photography',
       'audio',
       'animación',
+      'Premiere Pro',
+      'After Effects',
+      'DaVinci Resolve',
+      'Final Cut',
+      'CapCut',
     ],
   },
   { id: 'edicion', terms: ['edición', 'editing', 'editor'] },
@@ -394,6 +485,7 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'inteligencia de negocios',
       'inteligencia empresarial',
     ],
+    related: ['Power BI', 'Tableau', 'Looker Studio', 'Qlik'],
   },
   {
     id: 'ml',
@@ -501,7 +593,7 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'plataforma de aprendizaje',
       'plataformas de aprendizaje',
     ],
-    related: ['Moodle'],
+    related: ['Moodle', 'Blackboard'],
   },
   {
     id: 'stem',
@@ -547,5 +639,13 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'seguridad y salud en el trabajo',
       'seguridad y salud ocupacional',
     ],
+  },
+  {
+    id: 'crm',
+    // Solo la sigla: como frases del léxico, «gestión de la relación con el
+    // cliente» o «customer relationship management» exigirían todas sus
+    // palabras en un mismo texto y perderían resultados del catálogo.
+    terms: ['CRM'],
+    related: ['Salesforce', 'HubSpot', 'Zoho CRM'],
   },
 ];

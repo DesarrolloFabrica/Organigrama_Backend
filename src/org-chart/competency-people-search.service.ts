@@ -231,6 +231,53 @@ export class CompetencyPeopleSearchService {
     );
   }
 
+  /**
+   * Skills extraídas de la hoja de vida de personas YA autorizadas (las de
+   * `loadAuthorizedProfiles`): extracción activa y terminada, inventario
+   * activo. Solo nombres; nunca la evidencia. Solo lectura, una consulta.
+   */
+  async loadCvSkillMentions(personIds: Iterable<string>): Promise<
+    Array<{
+      personId: string;
+      name: string;
+      originalName: string | null;
+    }>
+  > {
+    const ids = [...new Set(personIds)].filter((id) => /^\d+$/.test(id));
+    if (ids.length === 0) return [];
+    const rows = await this.dataSource.query<
+      Array<{
+        person_id: string | number;
+        name: string | null;
+        original_name: string | null;
+      }>
+    >(
+      `
+      SELECT
+        extraction.person_id::text AS person_id,
+        skill.normalized_name AS name,
+        extracted.original_name
+      FROM organigrama.cv_extraction extraction
+      INNER JOIN organigrama.cv_extraction_skill extracted
+        ON extracted.extraction_id = extraction.id
+      INNER JOIN organigrama.cv_skill skill
+        ON skill.id = extracted.skill_id
+       AND skill.is_active = TRUE
+      WHERE extraction.is_active = TRUE
+        AND extraction.status = 'SUCCEEDED'
+        AND extraction.person_id = ANY($1::bigint[])
+      `,
+      [ids],
+    );
+    return (rows ?? [])
+      .map((row) => ({
+        personId: String(row.person_id ?? '').trim(),
+        name: String(row.name ?? '').trim(),
+        originalName: row.original_name ? String(row.original_name) : null,
+      }))
+      .filter((row) => row.personId && (row.name || row.originalName));
+  }
+
   private toSearchableProfiles(rows: StoredProfileRow[]): SearchableProfile[] {
     const byPersonId = new Map<string, SearchableProfile>();
     for (const row of rows ?? []) {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { SPECIALTY_BY_CODE } from '../../mc-pipeline/catalog/specialties-visual-education';
 import {
   CompetencyPeopleSearchService,
@@ -61,6 +61,16 @@ import {
   scoreSkillDocument,
   type ParsedSkillQuery,
 } from './competency-tree-skill-search';
+import {
+  MENTION_DOMAIN,
+  buildProfileMentions,
+  describeMentionSources,
+  mentionSources,
+  rankProfileMentions,
+  type CvSkillMention,
+  type ProfileMention,
+  type RankedMention,
+} from './competency-tree-profile-mentions';
 
 export type CompetencyTreeSearchInput = {
   skills?: string | string[] | null;
@@ -97,15 +107,21 @@ type RankedEntry = {
   match: CompetencyTreeSkillMatchDto[];
 };
 
-/** Un término resuelto contra el universo autorizado. */
+/**
+ * Un término resuelto contra el universo autorizado: skills del catálogo y,
+ * después, menciones del perfil (herramientas y hoja de vida).
+ */
 type ResolvedTerm = {
   text: string;
   ranked: RankedEntry[];
+  mentions: RankedMention[];
   people: Set<string>;
 };
 
 type ProfilesCacheEntry = {
   value: Promise<SearchableProfile[]>;
+  /** Se construyen la primera vez que un término las necesita. */
+  mentions?: Promise<ProfileMention[]>;
   expiresAt: number;
 };
 
@@ -120,6 +136,8 @@ const PROFILES_CACHE_MAX = 200;
 const CONTEXT_OPTIONS_MAX = 5;
 /** Skills de un término que se citan por persona. */
 const PERSON_TERM_SKILLS_LISTED = 3;
+/** Fuente de una mención en la lista de personas: «Excel (herramienta)». */
+const MENTION_SOURCE_SHORT = { tool: 'herramienta', cv: 'hoja de vida' };
 
 /**
  * Búsqueda de skills sobre el árbol (fase 2).
@@ -132,11 +150,14 @@ const PERSON_TERM_SKILLS_LISTED = 3;
  *   - skills exactas (`skills=`), agrupadas por contexto como el explorador;
  *   - contextos (`contexts=`): tener el dominio o la especialidad;
  *   - términos (`terms=`): tener CUALQUIERA de las skills que el buscador
- *     encuentra para el texto en el universo autorizado;
+ *     encuentra para el texto en el universo autorizado, o mencionarlo en
+ *     las herramientas del perfil o en las skills de la hoja de vida
+ *     (`competency-tree-profile-mentions.ts`);
  *   - el filtro avanzado `domain`/`specialty`, sin cambios.
  */
 @Injectable()
 export class CompetencyTreeSearchService {
+  private readonly logger = new Logger(CompetencyTreeSearchService.name);
   private readonly profilesCache = new Map<string, ProfilesCacheEntry>();
 
   constructor(
@@ -257,28 +278,39 @@ export class CompetencyTreeSearchService {
     const contextRefs = contexts.map((c) => this.toContextRef(c));
 
     // 2c. Términos: se resuelven con el mismo buscador del autocompletado,
-    // sobre el catálogo autorizado (nunca revelan skills fuera de U0).
+    // sobre el catálogo autorizado y las menciones de esos mismos perfiles
+    // (nunca revelan skills ni personas fuera de U0).
+    const mentions =
+      rawTerms.length > 0 ? await this.getMentions(viewer, versionId) : [];
     const terms: ResolvedTerm[] = [];
     for (const text of rawTerms) {
       if (budget <= 0) {
         warnings.push({ code: 'TOO_MANY_CRITERIA', value: text });
         continue;
       }
-      const ranked = this.rankCatalog(catalog.values(), parseSkillQuery(text));
-      if (ranked.length === 0) {
+      const parsed = parseSkillQuery(text);
+      const ranked = this.rankCatalog(catalog.values(), parsed);
+      const mentioned = rankProfileMentions(mentions, parsed);
+      if (ranked.length === 0 && mentioned.length === 0) {
         warnings.push({ code: 'TERM_EMPTY', value: text });
       }
-      const people = new Set<string>();
-      for (const item of ranked) {
-        for (const person of item.entry.people) people.add(person);
-      }
-      terms.push({ text, ranked, people });
+      terms.push({
+        text,
+        ranked,
+        mentions: mentioned,
+        people: this.termPeople(ranked, mentioned),
+      });
       budget -= 1;
     }
     const termRefs: CompetencyTreeTermRefDto[] = terms.map((term) => ({
       text: term.text,
-      skillCount: term.ranked.length,
-      skills: term.ranked.slice(0, TERM_SKILLS_LISTED).map((item) => item.ref),
+      skillCount: term.ranked.length + term.mentions.length,
+      skills: [
+        ...term.ranked.slice(0, TERM_SKILLS_LISTED).map((item) => item.ref),
+        ...term.mentions
+          .slice(0, TERM_SKILLS_LISTED)
+          .map((item) => this.toMentionRef(item.mention)),
+      ].slice(0, TERM_SKILLS_LISTED),
     }));
 
     const criteria = {
@@ -353,15 +385,32 @@ export class CompetencyTreeSearchService {
           jobTitle: profile.jobTitle,
           matchedSkills,
           matchedTerms: terms.map((term) => {
-            const own = term.ranked.filter((item) =>
-              item.entry.people.has(profile.personId),
-            );
+            // Primero sus skills del catálogo; después sus menciones.
+            const own = [
+              ...term.ranked
+                .filter((item) => item.entry.people.has(profile.personId))
+                .map((item) => ({
+                  key: item.ref.key,
+                  label: item.ref.skill.label,
+                })),
+              ...term.mentions.flatMap((item) => {
+                const sources = item.mention.people.get(profile.personId);
+                if (!sources) return [];
+                const from = (['tool', 'cv'] as const)
+                  .filter((source) => sources.has(source))
+                  .map((source) => MENTION_SOURCE_SHORT[source])
+                  .join(' y ');
+                return [
+                  {
+                    key: item.mention.key,
+                    label: `${item.mention.label} (${from})`,
+                  },
+                ];
+              }),
+            ];
             return {
               text: term.text,
-              skills: own.slice(0, PERSON_TERM_SKILLS_LISTED).map((item) => ({
-                key: item.ref.key,
-                label: item.ref.skill.label,
-              })),
+              skills: own.slice(0, PERSON_TERM_SKILLS_LISTED),
               total: own.length,
             };
           }),
@@ -475,19 +524,22 @@ export class CompetencyTreeSearchService {
       match: item.match,
     });
 
-    // «Buscar q en todas las skills»: sobre todo el catálogo autorizado, igual
-    // que lo resolverá `search(terms=q)`; el filtro avanzado es otro criterio.
+    // «Buscar q en todas las skills»: sobre todo el catálogo autorizado y las
+    // menciones, igual que lo resolverá `search(terms=q)`; el filtro avanzado
+    // es otro criterio. Con una sola skill y sin menciones basta la opción.
     let term: CompetencyTreeSkillCatalogResponseDto['term'] = null;
-    if (query.terms.length > 0 && ranked.length >= 2) {
-      const people = new Set<string>();
-      for (const item of ranked) {
-        for (const person of item.entry.people) people.add(person);
+    if (query.terms.length > 0) {
+      const mentioned = rankProfileMentions(
+        await this.getMentions(viewer, versionId),
+        query,
+      );
+      if (ranked.length >= 2 || mentioned.length > 0) {
+        term = {
+          text: rawQ.replace(/\s+/g, ' '),
+          skillCount: ranked.length + mentioned.length,
+          peopleCount: this.termPeople(ranked, mentioned).size,
+        };
       }
-      term = {
-        text: rawQ.replace(/\s+/g, ' '),
-        skillCount: ranked.length,
-        peopleCount: people.size,
-      };
     }
 
     const toFacet = (map: Map<string, Set<string>>) => [...map.entries()];
@@ -631,13 +683,87 @@ export class CompetencyTreeSearchService {
     viewer: OrgViewerContext,
     versionId: string,
   ): Promise<SearchableProfile[]> {
+    return this.getUniverse(viewer, versionId).value;
+  }
+
+  /**
+   * Menciones de los perfiles del universo autorizado, en la misma entrada de
+   * caché que los perfiles. Si la hoja de vida no se puede leer, la búsqueda
+   * sigue con las herramientas del perfil (y lo deja en el registro).
+   */
+  private getMentions(
+    viewer: OrgViewerContext,
+    versionId: string,
+  ): Promise<ProfileMention[]> {
+    const universe = this.getUniverse(viewer, versionId);
+    universe.mentions ??= universe.value.then(async (profiles) => {
+      const allowed = new Set(profiles.map((profile) => profile.personId));
+      let cvSkills: CvSkillMention[] = [];
+      try {
+        cvSkills = await this.engine.loadCvSkillMentions(allowed);
+      } catch (error: unknown) {
+        this.logger.warn(
+          `Skills de hoja de vida no disponibles para el buscador: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      const tools = profiles.flatMap((profile) =>
+        this.engine.usableFields(profile).flatMap((field) =>
+          (field.tools ?? []).map((tool) => ({
+            personId: profile.personId,
+            tool,
+          })),
+        ),
+      );
+      return buildProfileMentions(tools, cvSkills, allowed);
+    });
+    return universe.mentions;
+  }
+
+  /** Personas de las skills y de las menciones de un término. */
+  private termPeople(
+    ranked: RankedEntry[],
+    mentioned: RankedMention[],
+  ): Set<string> {
+    const people = new Set<string>();
+    for (const item of ranked) {
+      for (const person of item.entry.people) people.add(person);
+    }
+    for (const item of mentioned) {
+      for (const person of item.mention.people.keys()) people.add(person);
+    }
+    return people;
+  }
+
+  /**
+   * Una mención con la forma de una skill para la interfaz, en un dominio
+   * sintético (`MENTION_DOMAIN`); su clave nunca es una clave de skill.
+   */
+  private toMentionRef(mention: ProfileMention): CompetencyTreeSkillRefDto {
+    const sources = mentionSources(mention);
+    return {
+      key: mention.key,
+      domain: { ...MENTION_DOMAIN },
+      specialty: {
+        code: [...sources].sort().join('+').toUpperCase(),
+        label: describeMentionSources(sources),
+      },
+      skill: { code: mention.key, label: mention.label },
+    };
+  }
+
+  private getUniverse(
+    viewer: OrgViewerContext,
+    versionId: string,
+  ): ProfilesCacheEntry {
     const scope = viewerHasGlobalReadAccess(viewer) ? 'all' : 'own';
     const key = `${getOrgChartVersionReadPlanCacheKey(versionId)}|${String(
       viewer.personId ?? '',
     ).trim()}|${scope}`;
     const now = Date.now();
     const cached = this.profilesCache.get(key);
-    if (cached && cached.expiresAt > now) return cached.value;
+    if (cached && cached.expiresAt > now) return cached;
 
     for (const [k, entry] of this.profilesCache) {
       if (entry.expiresAt <= now) this.profilesCache.delete(k);
@@ -653,8 +779,12 @@ export class CompetencyTreeSearchService {
         this.profilesCache.delete(key);
         throw error;
       });
-    this.profilesCache.set(key, { value, expiresAt: now + PROFILES_TTL_MS });
-    return value;
+    const entry: ProfilesCacheEntry = {
+      value,
+      expiresAt: now + PROFILES_TTL_MS,
+    };
+    this.profilesCache.set(key, entry);
+    return entry;
   }
 
   /**

@@ -151,19 +151,40 @@ const LOCATIONS: Record<string, PersonLocationDto[]> = {
 };
 
 describe('CompetencyTreeSearchService', () => {
-  let dataSource: { query: jest.Mock };
+  let dataSource: {
+    query: jest.Mock<Promise<unknown[]>, [string, unknown[]]>;
+  };
   let visibility: { getVisibleDescendantIds: jest.Mock };
   let locatePeople: jest.Mock;
   let engine: CompetencyPeopleSearchService;
   let service: CompetencyTreeSearchService;
   let rows: unknown[];
+  /** Skills de hoja de vida (`cv_extraction_skill`) sintéticas. */
+  let cvRows: Array<{
+    person_id: string;
+    name: string;
+    original_name: string | null;
+  }>;
+  const isCvQuery = (sql: string) => sql.includes('cv_extraction');
+  const queriesOf = (kind: 'profiles' | 'cv') =>
+    dataSource.query.mock.calls.filter(
+      ([sql]) => isCvQuery(sql) === (kind === 'cv'),
+    );
 
   beforeEach(() => {
     rows = ROWS;
+    cvRows = [];
     dataSource = {
-      query: jest.fn((_sql: string, params: [string[], boolean, string]) => {
+      query: jest.fn((sql: string, params: unknown[]) => {
+        if (isCvQuery(sql)) {
+          // Igual que la consulta real: solo las personas pedidas.
+          const [ids] = params as [string[]];
+          return Promise.resolve(
+            cvRows.filter((r) => ids.includes(r.person_id)),
+          );
+        }
         // Igual que la consulta real: sin acceso global, solo los permitidos.
-        const [allowed, global] = params;
+        const [allowed, global] = params as [string[], boolean, string];
         return Promise.resolve(
           global
             ? rows
@@ -667,12 +688,17 @@ describe('CompetencyTreeSearchService', () => {
     await service.skillCatalog(admin, 'v1', { q: 're' });
     await service.skillCatalog(admin, 'v1', { q: 'rea' });
     await service.search(admin, 'v1', { skills: REACT });
-    expect(dataSource.query).toHaveBeenCalledTimes(1);
+    await service.search(admin, 'v1', { terms: 'react' });
+    // Perfiles y hojas de vida: una lectura de cada una por universo.
+    expect(queriesOf('profiles')).toHaveLength(1);
+    expect(queriesOf('cv')).toHaveLength(1);
     await service.search(leader, 'v1', { skills: REACT });
-    expect(dataSource.query).toHaveBeenCalledTimes(2);
+    expect(queriesOf('profiles')).toHaveLength(2);
+    // Sin términos no se lee la hoja de vida.
+    expect(queriesOf('cv')).toHaveLength(1);
     service.clearCache();
     await service.search(admin, 'v1', { skills: REACT });
-    expect(dataSource.query).toHaveBeenCalledTimes(3);
+    expect(queriesOf('profiles')).toHaveLength(3);
   });
 
   it('un fallo de lectura no queda en caché', async () => {
@@ -684,5 +710,168 @@ describe('CompetencyTreeSearchService', () => {
     ).rejects.toThrow('sin conexión');
     const res = await service.search(admin, 'v1', { skills: REACT });
     expect(res.total).toBe(5);
+  });
+
+  describe('menciones del perfil: herramientas y hoja de vida (10-dic-2026)', () => {
+    /** Un campo con herramientas del perfil MC1. */
+    const withTools = (f: Field, tools: string[]): Field => ({ ...f, tools });
+
+    beforeEach(() => {
+      rows = [
+        ...ROWS.filter((r) => !['11', '12', '14'].includes(r.person_id)),
+        row('11', 'Ana Frontend', [
+          withTools(field(SE, { [FE]: [['react', 'React']] }), ['Moodle']),
+        ]),
+        row('12', 'Bruno Full', [
+          withTools(
+            field(SE, {
+              [FE]: [
+                ['react', 'React'],
+                ['typescript', 'TypeScript'],
+              ],
+              [BE]: [['nestjs', 'NestJS']],
+            }),
+            ['ChatGPT', 'Excel'],
+          ),
+        ]),
+        row('14', 'Carla Docs', [
+          withTools(
+            field(SE, {
+              [FE]: [['documentacion_tecnica_qa', 'Documentación técnica QA']],
+            }),
+            ['React', 'World Office'],
+          ),
+        ]),
+      ];
+      cvRows = [
+        {
+          person_id: '11',
+          name: 'Prompting',
+          original_name: 'prompting avanzado',
+        },
+        { person_id: '13', name: 'Excelente servicio', original_name: null },
+        { person_id: '12', name: 'Moodle', original_name: 'moodle' },
+        // Fuera del universo: aunque la base la devolviera, no cuenta.
+        {
+          person_id: '99',
+          name: 'Inteligencia Artificial',
+          original_name: null,
+        },
+      ];
+    });
+
+    it('«IA» encuentra herramientas y skills de la hoja de vida sin skill IA en el catálogo', async () => {
+      const res = await service.search(admin, 'v1', { terms: 'IA' });
+      expect(res.warnings).toEqual([]);
+      expect(ids(res.people)).toEqual(['11', '12']);
+      const [term] = res.selectedCriteria.terms;
+      expect(term.skillCount).toBe(2);
+      expect(term.skills.map((s) => s.skill.label).sort()).toEqual([
+        'ChatGPT',
+        'Prompting',
+      ]);
+      expect(
+        term.skills.every(
+          (s) =>
+            s.key.startsWith('mencion|') &&
+            s.domain.code === 'MENCIONES_PERFIL',
+        ),
+      ).toBe(true);
+      const bruno = res.people.find((p) => p.personId === '12');
+      expect(bruno?.matchedTerms).toEqual([
+        {
+          text: 'IA',
+          skills: [{ key: 'mencion|chatgpt', label: 'ChatGPT (herramienta)' }],
+          total: 1,
+        },
+      ]);
+      const ana = res.people.find((p) => p.personId === '11');
+      expect(ana?.matchedTerms?.[0].skills[0].label).toBe(
+        'Prompting (hoja de vida)',
+      );
+    });
+
+    it('suma las menciones a las skills del catálogo, y el catálogo va primero', async () => {
+      const res = await service.search(admin, 'v1', { terms: 'react' });
+      // Catálogo: 11, 12, 13, 16, 17; herramienta del perfil: 14.
+      expect(ids(res.people)).toEqual(['11', '12', '13', '14', '16', '17']);
+      const [term] = res.selectedCriteria.terms;
+      expect(term.skillCount).toBe(2);
+      expect(term.skills.map((s) => s.key)).toEqual([REACT, 'mencion|react']);
+      const carla = res.people.find((p) => p.personId === '14');
+      expect(carla?.matchedTerms?.[0]).toEqual({
+        text: 'react',
+        skills: [{ key: 'mencion|react', label: 'React (herramienta)' }],
+        total: 1,
+      });
+    });
+
+    it('solo palabras completas: «excel» no es «excelente», ni «office» de «World Office» es ofimática', async () => {
+      const excel = await service.search(admin, 'v1', { terms: 'excel' });
+      expect(ids(excel.people)).toEqual(['12']);
+      const partial = await service.search(admin, 'v1', { terms: 'exce' });
+      expect(partial.people).toEqual([]);
+      expect(partial.warnings).toEqual([{ code: 'TERM_EMPTY', value: 'exce' }]);
+      const office = await service.search(admin, 'v1', {
+        terms: 'ofimática',
+      });
+      expect(ids(office.people)).toEqual(['12']);
+    });
+
+    it('unifica la misma mención de herramienta y de hoja de vida', async () => {
+      const res = await service.search(admin, 'v1', { terms: 'moodle' });
+      expect(ids(res.people)).toEqual(['11', '12']);
+      const [term] = res.selectedCriteria.terms;
+      expect(term.skillCount).toBe(1);
+      expect(term.skills[0].specialty.label).toBe(
+        'Herramienta del perfil y Hoja de vida',
+      );
+    });
+
+    it('respeta el universo autorizado: ni la consulta ni el resultado salen de U0', async () => {
+      const res = await service.search(leader, 'v1', { terms: 'IA' });
+      expect(ids(res.people)).toEqual(['11']);
+      const [, params] = queriesOf('cv')[0] as [string, [string[]]];
+      expect([...params[0]].sort()).toEqual(['11', '13']);
+    });
+
+    it('las menciones no son skills elegibles', async () => {
+      const res = await service.search(admin, 'v1', {
+        skills: 'mencion|chatgpt',
+      });
+      expect(res.warnings).toEqual([
+        { code: 'SKILL_KEY_INVALID', value: 'mencion|chatgpt' },
+      ]);
+      const catalog = await service.skillCatalog(admin, 'v1', {
+        q: 'chatgpt',
+      });
+      expect(catalog.skills).toEqual([]);
+      expect(catalog.term).toEqual({
+        text: 'chatgpt',
+        skillCount: 1,
+        peopleCount: 1,
+      });
+    });
+
+    it('autocompletado: con una skill y menciones ofrece el término con todas las personas', async () => {
+      const catalog = await service.skillCatalog(admin, 'v1', { q: 'React' });
+      expect(catalog.skills.map((s) => s.key)).toEqual([REACT]);
+      expect(catalog.term).toEqual({
+        text: 'React',
+        skillCount: 2,
+        peopleCount: 6,
+      });
+    });
+
+    it('si la hoja de vida no se puede leer, sigue con las herramientas', async () => {
+      const base = dataSource.query.getMockImplementation()!;
+      dataSource.query.mockImplementation((sql: string, params: unknown[]) =>
+        isCvQuery(sql)
+          ? Promise.reject(new Error('permiso denegado'))
+          : base(sql, params),
+      );
+      const res = await service.search(admin, 'v1', { terms: 'IA' });
+      expect(ids(res.people)).toEqual(['12']);
+    });
   });
 });
