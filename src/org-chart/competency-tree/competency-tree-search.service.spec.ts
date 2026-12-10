@@ -196,6 +196,10 @@ describe('CompetencyTreeSearchService', () => {
   /** Universo de docentes (`loadAuthorizedTeacherProfiles`). */
   const isTeacherQuery = (sql: string) => sql.includes('core.program');
   let teacherRows: Array<Record<string, string | null>>;
+  /** Carga académica (`academic_workload`) sintética: asignaturas por docente. */
+  const isSubjectQuery = (sql: string) => sql.includes('academic_workload');
+  let subjectRows: Array<{ person_id: string; subject_name: string }>;
+  let subjectError: Error | null;
   const queriesOf = (kind: 'profiles' | 'cv') =>
     dataSource.query.mock.calls.filter(
       ([sql]) => isCvQuery(sql) === (kind === 'cv'),
@@ -205,8 +209,18 @@ describe('CompetencyTreeSearchService', () => {
     rows = ROWS;
     cvRows = [];
     teacherRows = TEACHER_ROWS;
+    subjectRows = [];
+    subjectError = null;
     dataSource = {
       query: jest.fn((sql: string, params: unknown[]) => {
+        if (isSubjectQuery(sql)) {
+          if (subjectError) return Promise.reject(subjectError);
+          // Igual que la consulta real: solo los docentes pedidos.
+          const [ids] = params as [string[]];
+          return Promise.resolve(
+            subjectRows.filter((r) => ids.includes(r.person_id)),
+          );
+        }
         if (isCvQuery(sql)) {
           // Igual que la consulta real: solo las personas pedidas.
           const [ids] = params as [string[]];
@@ -1067,12 +1081,138 @@ describe('CompetencyTreeSearchService', () => {
       expect(queriesOf('cv')).toHaveLength(0);
       await service.skillCatalog(admin, 'v1', { q: 'react' });
       const universes = dataSource.query.mock.calls.filter(
-        ([sql]) => !isCvQuery(sql),
+        ([sql]) => !isCvQuery(sql) && !isSubjectQuery(sql),
       );
       expect(universes.map(([sql]) => isTeacherQuery(sql))).toEqual([
         true,
         false,
       ]);
+    });
+  });
+
+  describe('docentes: asignaturas de la carga académica (capa 2)', () => {
+    const docentes = { population: 'docentes' };
+    const POO = key(
+      SE,
+      'ASIGNATURAS',
+      'asignatura-programacion-orientada-a-objetos',
+    );
+    const ILUSTRACION = key(
+      'VISUAL_DESIGN',
+      'ASIGNATURAS',
+      'asignatura-ilustracion-digital',
+    );
+
+    beforeEach(() => {
+      subjectRows = [
+        // Sistemas (21) también dicta ilustración: transversal.
+        { person_id: '21', subject_name: 'PROGRAMACIÓN ORIENTADA A OBJETOS 1' },
+        { person_id: '21', subject_name: 'PROGRAMACION ORIENTADA A OBJETOS 2' },
+        { person_id: '21', subject_name: 'ILUSTRACION DIGITAL' },
+        { person_id: '22', subject_name: 'ILUSTRACIÓN DIGITAL' },
+        { person_id: '22', subject_name: 'INTERFASES Y DISEÑO WEB' },
+        // Sin palabra clave: va al área primaria de quien la dicta.
+        { person_id: '25', subject_name: 'HUMANIZACION DE SERVICIOS' },
+        // Electiva sin tema: se descarta.
+        { person_id: '23', subject_name: 'ELECTIVA PROFUNDIZACION 1' },
+        // Persona fuera del universo de docentes: se ignora.
+        { person_id: '11', subject_name: 'CALCULO I' },
+      ];
+    });
+
+    it('las asignaturas son skills «Asignaturas» de un área, unificadas por nombre', async () => {
+      const res = await service.skillCatalog(admin, 'v1', {
+        q: 'programacion',
+        ...docentes,
+      });
+      // Primero la asignatura que coincide por nombre (las dos versiones
+      // «1» y «2» son una sola skill); luego el área por sinónimo.
+      expect(res.skills[0]).toMatchObject({
+        key: POO,
+        domain: { code: SE },
+        specialty: { code: 'ASIGNATURAS', label: 'Asignaturas' },
+        skill: { label: 'Programación orientada a objetos' },
+        count: 1,
+        match: [{ field: 'skill' }],
+      });
+      expect(
+        res.skills.filter((s) => s.match[0].field === 'skill'),
+      ).toHaveLength(1);
+      const all = await service.skillCatalog(admin, 'v1', {
+        limit: 50,
+        ...docentes,
+      });
+      const byLabel = new Map(all.skills.map((s) => [s.skill.label, s]));
+      expect(byLabel.get('Ilustración digital')).toMatchObject({
+        key: ILUSTRACION,
+        count: 2,
+      });
+      expect(byLabel.get('Humanización de servicios')?.domain.code).toBe(
+        'EDUCATION',
+      );
+      expect(byLabel.get('Interfases y diseño web')?.domain.code).toBe(SE);
+      expect([...byLabel.keys()].some((l) => /electiva/i.test(l))).toBe(false);
+      expect([...byLabel.keys()].some((l) => /c[aá]lculo/i.test(l))).toBe(
+        false,
+      );
+    });
+
+    it('combina programa y asignatura de otra área (AND): docentes transversales', async () => {
+      const both = await service.search(admin, 'v1', {
+        skills: [SISTEMAS, ILUSTRACION],
+        ...docentes,
+      });
+      expect(both.warnings).toEqual([]);
+      expect(ids(both.people)).toEqual(['21']);
+      const byTerm = await service.search(admin, 'v1', {
+        terms: 'ilustración',
+        ...docentes,
+      });
+      expect(ids(byTerm.people)).toEqual(['21', '22']);
+      const byContext = await service.search(admin, 'v1', {
+        contexts: 'VISUAL_DESIGN|ASIGNATURAS',
+        ...docentes,
+      });
+      expect(byContext.warnings).toEqual([]);
+      expect(ids(byContext.people)).toEqual(['21', '22']);
+    });
+
+    it('solo lee la carga de los docentes autorizados', async () => {
+      visibility.getVisibleDescendantIds.mockResolvedValue(new Set(['21']));
+      const res = await service.skillCatalog(leader, 'v1', {
+        limit: 50,
+        ...docentes,
+      });
+      const loads = dataSource.query.mock.calls.filter(([sql]) =>
+        isSubjectQuery(sql),
+      );
+      expect(loads).toHaveLength(1);
+      expect(loads[0][1]).toEqual([['21']]);
+      expect(res.skills.map((s) => s.key).sort()).toEqual(
+        [ILUSTRACION, POO, SISTEMAS].sort(),
+      );
+    });
+
+    it('sin carga académica legible, los docentes conservan su skill primaria', async () => {
+      subjectError = new Error(
+        'relation "academic_workload.academic_load" does not exist',
+      );
+      const res = await service.skillCatalog(admin, 'v1', {
+        limit: 50,
+        ...docentes,
+      });
+      expect(res.authorizedUniverseTotal).toBe(5);
+      expect(res.skills.some((s) => s.specialty.code === 'ASIGNATURAS')).toBe(
+        false,
+      );
+      expect(res.skills.map((s) => s.key)).toContain(SISTEMAS);
+    });
+
+    it('el personal administrativo no lee la carga académica', async () => {
+      await service.skillCatalog(admin, 'v1', { q: 'react' });
+      expect(
+        dataSource.query.mock.calls.some(([sql]) => isSubjectQuery(sql)),
+      ).toBe(false);
     });
   });
 });

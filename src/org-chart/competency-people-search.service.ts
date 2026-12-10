@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { PROFESSIONAL_FIELDS } from '../mc-pipeline/catalog/professional-fields';
@@ -23,10 +23,16 @@ import { OrgChartHiddenBranchService } from './org-chart-hidden-branch.service';
 import { PhotoUrlBuilder } from './photos/photo-url.builder';
 import {
   TEACHER_ROLE_NAME,
-  TEACHING_SPECIALTY,
   buildTeacherProfile,
+  isTeacherSpecialtyCode,
+  resolveTeacherPrimarySkill,
   type TeacherRow,
 } from './competency-tree/competency-tree-teachers';
+import {
+  resolveTeacherSubjects,
+  type TeacherSubjectRow,
+  type TeacherSubjectSkill,
+} from './competency-tree/competency-tree-teacher-subjects';
 
 type SearchInput = {
   domain?: string | null;
@@ -70,6 +76,7 @@ const PAGE_SIZE_MAX = 50;
 
 @Injectable()
 export class CompetencyPeopleSearchService {
+  private readonly logger = new Logger(CompetencyPeopleSearchService.name);
   private readonly spanishCollator = new Intl.Collator('es', {
     numeric: true,
     sensitivity: 'base',
@@ -238,13 +245,62 @@ export class CompetencyPeopleSearchService {
     const hidden = this.hiddenBranch
       ? await this.hiddenBranch.getHiddenPersonIds(versionId)
       : null;
+    const visible = (rows ?? []).filter(
+      (row) => !hidden?.has(String(row.person_id ?? '').trim()),
+    );
+    const primaryDomainByPerson = new Map(
+      visible.map((row) => [
+        String(row.person_id ?? '').trim(),
+        resolveTeacherPrimarySkill(row.program_name, row.school_name)
+          .domainCode,
+      ]),
+    );
+    const subjects = await this.loadTeacherSubjects(primaryDomainByPerson);
     const profiles: SearchableProfile[] = [];
-    for (const row of rows ?? []) {
-      if (hidden?.has(String(row.person_id ?? '').trim())) continue;
-      const profile = buildTeacherProfile(row);
+    for (const row of visible) {
+      const profile = buildTeacherProfile(
+        row,
+        subjects.get(String(row.person_id ?? '').trim()),
+      );
       if (profile) profiles.push(profile);
     }
     return profiles;
+  }
+
+  /**
+   * Capa 2: asignaturas que dicta cada docente (aplicativo Carga Académica,
+   * esquema `academic_workload`). Solo lectura. Si el esquema no existe o no
+   * se puede leer (p. ej. en QA), los docentes quedan con su skill primaria.
+   */
+  private async loadTeacherSubjects(
+    primaryDomainByPerson: ReadonlyMap<string, string>,
+  ): Promise<Map<string, TeacherSubjectSkill[]>> {
+    const personIds = [...primaryDomainByPerson.keys()].filter((id) =>
+      /^\d+$/.test(id),
+    );
+    if (personIds.length === 0) return new Map();
+    try {
+      const rows = await this.dataSource.query<TeacherSubjectRow[]>(
+        `
+        SELECT DISTINCT
+          teaching_load.person_id::text AS person_id,
+          subject.name AS subject_name
+        FROM academic_workload.academic_load teaching_load
+        INNER JOIN academic_workload.subject subject
+          ON subject.subject_code = teaching_load.subject_code
+        WHERE teaching_load.person_id = ANY($1::bigint[])
+        `,
+        [personIds],
+      );
+      return resolveTeacherSubjects(rows ?? [], primaryDomainByPerson);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Carga académica no disponible para el buscador de docentes: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return new Map();
+    }
   }
 
   private async getAllowedPersonIds(
@@ -658,9 +714,9 @@ export class CompetencyPeopleSearchService {
 
   usableSpecialties(field: PresentationField): PresentationSpecialty[] {
     return field.specialties.filter((specialty) => {
-      // «Docencia»: especialidad de las skills primarias de docentes, válida
-      // en cualquier campo (los perfiles MC1 nunca la traen).
-      if (specialty.code === TEACHING_SPECIALTY.code) {
+      // «Docencia» y «Asignaturas»: especialidades de docentes, válidas en
+      // cualquier campo (los perfiles MC1 nunca las traen).
+      if (isTeacherSpecialtyCode(specialty.code)) {
         return FIELD_BY_CODE.has(field.code);
       }
       const catalogEntry = SPECIALTY_BY_CODE.get(specialty.code);

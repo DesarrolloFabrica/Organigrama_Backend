@@ -16,6 +16,7 @@
  * `CompetencyPeopleSearchService.loadAuthorizedTeacherProfiles`.
  */
 import type { SearchableProfile } from '../competency-people-search.service';
+import type { TeacherSubjectSkill } from './competency-tree-teacher-subjects';
 
 /** Población del buscador de skills: se elige antes de buscar. */
 export type SkillSearchPopulation = 'administrativos' | 'docentes';
@@ -39,6 +40,31 @@ export const TEACHING_SPECIALTY = {
   code: 'DOCENCIA',
   label: 'Docencia',
 } as const;
+
+/**
+ * Especialidad de las skills secundarias de docentes: las asignaturas que
+ * dictan (`competency-tree-teacher-subjects.ts`).
+ */
+export const SUBJECT_SPECIALTY = {
+  code: 'ASIGNATURAS',
+  label: 'Asignaturas',
+} as const;
+
+/** Especialidades propias de docentes: válidas en cualquier campo del catálogo. */
+export function isTeacherSpecialtyCode(
+  code: string | null | undefined,
+): boolean {
+  return code === TEACHING_SPECIALTY.code || code === SUBJECT_SPECIALTY.code;
+}
+
+/** Etiqueta de una especialidad de docentes, o `null` si no lo es. */
+export function teacherSpecialtyLabel(
+  code: string | null | undefined,
+): { code: string; label: string } | null {
+  if (code === TEACHING_SPECIALTY.code) return { ...TEACHING_SPECIALTY };
+  if (code === SUBJECT_SPECIALTY.code) return { ...SUBJECT_SPECIALTY };
+  return null;
+}
 
 /** Cargo efectivo que identifica a un docente (no incluye «LÍDER DOCENTE»). */
 export const TEACHER_ROLE_NAME = 'DOCENTE';
@@ -334,15 +360,65 @@ export function teacherJobTitle(row: TeacherRow): string {
   return [TEACHER_ROLE_NAME, schedule, modality].filter(Boolean).join(' · ');
 }
 
+type TeacherField = SearchableProfile['presentation']['fields'][number];
+
+function teacherField(
+  domainCode: string,
+  role: 'PRIMARY' | 'SECONDARY',
+): TeacherField {
+  return {
+    code: domainCode,
+    label: domainCode,
+    role,
+    specialties: [],
+    tools: [],
+    competencyMap: { dimensions: [] },
+    evidenceVolume: 'LOW',
+  };
+}
+
 /**
- * Perfil de búsqueda de un docente: una presentación con un solo campo, la
- * especialidad «Docencia» y su skill primaria. Sin herramientas ni mapa de
+ * Perfil de búsqueda de un docente. Su campo principal (el de su programa)
+ * lleva la especialidad «Docencia» con la skill primaria y, si dicta
+ * asignaturas de esa área, «Asignaturas». Cada otra área de sus asignaturas
+ * es un campo secundario con «Asignaturas». Sin herramientas ni mapa de
  * competencias (no hay evidencia que mostrar).
  */
-export function buildTeacherProfile(row: TeacherRow): SearchableProfile | null {
+export function buildTeacherProfile(
+  row: TeacherRow,
+  subjects: readonly TeacherSubjectSkill[] = [],
+): SearchableProfile | null {
   const personId = String(row.person_id ?? '').trim();
   if (!/^\d+$/.test(personId)) return null;
   const skill = resolveTeacherPrimarySkill(row.program_name, row.school_name);
+  const primary = teacherField(skill.domainCode, 'PRIMARY');
+  primary.specialties.push({
+    code: TEACHING_SPECIALTY.code,
+    label: TEACHING_SPECIALTY.label,
+    skills: [{ code: skill.skillCode, name: skill.skillName }],
+  });
+  const fields = new Map<string, TeacherField>([[primary.code, primary]]);
+  const bySubjectArea = new Map<string, TeacherSubjectSkill[]>();
+  for (const subject of subjects) {
+    const list = bySubjectArea.get(subject.domainCode) ?? [];
+    if (!list.some((item) => item.skillCode === subject.skillCode)) {
+      list.push(subject);
+    }
+    bySubjectArea.set(subject.domainCode, list);
+  }
+  for (const domainCode of [...bySubjectArea.keys()].sort()) {
+    const field =
+      fields.get(domainCode) ?? teacherField(domainCode, 'SECONDARY');
+    field.specialties.push({
+      code: SUBJECT_SPECIALTY.code,
+      label: SUBJECT_SPECIALTY.label,
+      skills: bySubjectArea.get(domainCode)!.map((subject) => ({
+        code: subject.skillCode,
+        name: subject.skillName,
+      })),
+    });
+    fields.set(domainCode, field);
+  }
   return {
     personId,
     displayName: String(row.display_name ?? '').trim() || personId,
@@ -351,23 +427,7 @@ export function buildTeacherProfile(row: TeacherRow): SearchableProfile | null {
     presentation: {
       status: 'AVAILABLE',
       source: 'CLOUD_PRESENTATION_STORE',
-      fields: [
-        {
-          code: skill.domainCode,
-          label: skill.domainCode,
-          role: 'PRIMARY',
-          specialties: [
-            {
-              code: TEACHING_SPECIALTY.code,
-              label: TEACHING_SPECIALTY.label,
-              skills: [{ code: skill.skillCode, name: skill.skillName }],
-            },
-          ],
-          tools: [],
-          competencyMap: { dimensions: [] },
-          evidenceVolume: 'LOW',
-        },
-      ],
+      fields: [...fields.values()],
     },
   };
 }

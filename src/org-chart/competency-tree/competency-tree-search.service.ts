@@ -77,8 +77,8 @@ import {
   type RankedMention,
 } from './competency-tree-profile-mentions';
 import {
-  TEACHING_SPECIALTY,
   parseSkillSearchPopulation,
+  teacherSpecialtyLabel,
   type SkillSearchPopulation,
 } from './competency-tree-teachers';
 
@@ -1016,7 +1016,8 @@ export class CompetencyTreeSearchService {
 
   private specialtyLabel(code: string | null): CompetencyTreeLabelDto | null {
     if (!code) return null;
-    if (code === TEACHING_SPECIALTY.code) return { ...TEACHING_SPECIALTY };
+    const teacher = teacherSpecialtyLabel(code);
+    if (teacher) return teacher;
     return { code, label: SPECIALTY_BY_CODE.get(code)?.name ?? code };
   }
 
