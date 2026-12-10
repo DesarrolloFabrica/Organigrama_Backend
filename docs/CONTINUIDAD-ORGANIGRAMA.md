@@ -4,6 +4,26 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 10-dic-2026 (19:35 UTC): docentes en el buscador de skills (programa + asignaturas), EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción** (verificada en Cloud Run el 10-dic-2026):
+>   - backend `organigrama-backend-robusto-2c45b04` (rama `feat/skills-docentes-20261210`, sobre `9b6043f` = `7d3e343` + docs) al 100 %, etiqueta `docentes`. Cloud Build `8bab4295`, 7/7 fotos verificadas por SHA256;
+>   - frontend `organigrama-frontend-robusto-6a2a608` (rama `feat/skills-docentes-20261210`, sobre `8e77c45`) al 100 %, etiqueta `docentes`. Imagen `organigrama-frontend:robusto-6a2a608` (`sha256:bdc11cb9…`), Cloud Build `68c5ad1e`.
+> - **Qué cambió:**
+>   - El buscador tiene un selector Admin./Docentes (`population=docentes`).
+>   - Cada docente tiene como skill primaria su programa (`core.person.program_id`, pseudo-especialidad `DOCENCIA`).
+>   - Como skills secundarias suma las asignaturas que dicta, leídas de `academic_workload.academic_load` + `subject` en solo lectura (pseudo-especialidad `ASIGNATURAS`).
+>   - El área de cada asignatura sale de reglas por palabras clave. Si ninguna aplica, se usa el área mayoritaria de quienes la dictan.
+>   - Si la carga académica no se puede leer, el buscador sigue con solo el programa y deja un aviso en los registros.
+> - **Dependencia nueva:** el esquema `academic_workload`, del aplicativo Carga Académica.
+> - **Validación:**
+>   - jest de `src/org-chart` 886 OK; vitest 384 OK; interfaz local contra la copia de datos reales.
+>   - Candidata con 43 campos iguales a `7d3e343`: salud 200, 401 sin sesión, dev-login 404. El bundle del frontend apunta al backend de producción.
+> - **Base para los próximos despliegues:** backend debe contener `2c45b04`; frontend debe contener `6a2a608`.
+> - **Reversión:**
+>   - Frontend: `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-8e77c45=100 --region=us-central1 --project=it-fab-contenido-edu-5`.
+>   - Backend: `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-7d3e343=100 --region=us-central1 --project=it-fab-contenido-edu-5`.
+>   - Se puede revertir solo el frontend. Si se revierte el backend, revertir también el frontend: el selector Docentes requiere el backend nuevo.
+
 > **Actualización del 10-dic-2026 (15:44 UTC): menciones del perfil por área en el desplegable de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción** (verificada en Cloud Run el 10-dic-2026, 15:44 UTC):
 >   - backend `organigrama-backend-robusto-7d3e343` (`7d3e343`, rama `feat/skills-fuentes-20261210`, sobre `a58f0bd` = `8a6fc59` + docs) al 100 %, etiqueta `menciones-areas`. Cloud Build `b30f6418`, 7 fotos;
