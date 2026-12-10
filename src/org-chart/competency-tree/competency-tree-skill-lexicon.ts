@@ -15,7 +15,7 @@
  * normalizan al cargar. Cambiar el léxico exige subir `SKILL_LEXICON_VERSION`
  * y revisar el conjunto de referencia (`competency-tree-skill-search.spec.ts`).
  */
-export const SKILL_LEXICON_VERSION = '2026-12-07.2';
+export const SKILL_LEXICON_VERSION = '2026-12-10.1';
 
 export type SkillLexiconEntry = {
   id: string;
@@ -381,5 +381,171 @@ export const SKILL_LEXICON: readonly SkillLexiconEntry[] = [
       'HR',
     ],
     related: ['selección', 'recruiting', 'nómina', 'payroll'],
+  },
+
+  // Siglas que aparecen en los nombres del catálogo real (10-dic-2026) y su
+  // significado. Las siglas se deducen solas de una frase de 3+ palabras, pero
+  // no al revés: cada sigla con su significado se escribe aquí.
+  {
+    id: 'bi',
+    terms: [
+      'BI',
+      'business intelligence',
+      'inteligencia de negocios',
+      'inteligencia empresarial',
+    ],
+  },
+  {
+    id: 'ml',
+    terms: ['ML', 'machine learning', 'aprendizaje automático'],
+  },
+  {
+    id: 'api',
+    terms: [
+      'API',
+      'APIs',
+      'interfaz de programación',
+      'interfaz de programación de aplicaciones',
+    ],
+  },
+  {
+    id: 'etl',
+    terms: [
+      'ETL',
+      'extracción transformación y carga',
+      'extract transform load',
+    ],
+  },
+  {
+    id: 'kpi',
+    terms: [
+      'KPI',
+      'KPIs',
+      'indicadores clave',
+      'indicadores clave de desempeño',
+      'indicadores de gestión',
+      'indicadores de desempeño',
+      'key performance indicators',
+    ],
+  },
+  {
+    id: 'sla',
+    terms: [
+      'SLA',
+      'ANS',
+      'acuerdos de nivel de servicio',
+      'acuerdo de nivel de servicio',
+      'niveles de servicio',
+      'service level agreement',
+    ],
+  },
+  {
+    id: 'pqrs',
+    terms: [
+      'PQRS',
+      'PQR',
+      'PQRSF',
+      'peticiones quejas y reclamos',
+      'peticiones quejas reclamos y sugerencias',
+      'quejas y reclamos',
+    ],
+  },
+  {
+    id: 'niif',
+    terms: ['NIIF', 'IFRS', 'normas internacionales de información financiera'],
+  },
+  {
+    id: 'ti',
+    terms: [
+      'TI',
+      'IT',
+      'tecnologías de la información',
+      'tecnología de la información',
+      'information technology',
+    ],
+  },
+  {
+    id: 'qa',
+    terms: [
+      'QA',
+      'quality assurance',
+      'aseguramiento de calidad',
+      'aseguramiento de la calidad',
+    ],
+  },
+  {
+    id: 'rse',
+    terms: [
+      'RSE',
+      'RSC',
+      'responsabilidad social',
+      'responsabilidad social empresarial',
+      'responsabilidad social corporativa',
+    ],
+  },
+  { id: 'pei', terms: ['PEI', 'proyecto educativo institucional'] },
+  {
+    id: 'siee',
+    terms: [
+      'SIEE',
+      'sistema institucional de evaluación',
+      'sistema institucional de evaluación de estudiantes',
+    ],
+  },
+  {
+    id: 'lms',
+    terms: [
+      'LMS',
+      'learning management system',
+      'sistema de gestión del aprendizaje',
+      'plataforma de aprendizaje',
+      'plataformas de aprendizaje',
+    ],
+    related: ['Moodle'],
+  },
+  {
+    id: 'stem',
+    terms: ['STEM', 'STEAM', 'ciencia tecnología ingeniería y matemáticas'],
+  },
+  {
+    id: 'ci-cd',
+    terms: [
+      'CI',
+      'CD',
+      'integración continua',
+      'despliegue continuo',
+      'entrega continua',
+      'continuous integration',
+      'continuous deployment',
+      'continuous delivery',
+    ],
+  },
+  {
+    id: 'ats',
+    terms: [
+      'ATS',
+      'applicant tracking system',
+      'sistema de seguimiento de candidatos',
+    ],
+  },
+  {
+    id: 'lan-wan',
+    terms: [
+      'LAN',
+      'WAN',
+      'red de área local',
+      'red de área amplia',
+      'local area network',
+      'wide area network',
+    ],
+  },
+  {
+    id: 'sst',
+    terms: [
+      'SST',
+      'SG-SST',
+      'seguridad y salud en el trabajo',
+      'seguridad y salud ocupacional',
+    ],
   },
 ];

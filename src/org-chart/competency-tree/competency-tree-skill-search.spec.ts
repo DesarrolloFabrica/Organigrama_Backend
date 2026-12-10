@@ -190,6 +190,22 @@ const CATALOG: Fixture[] = [
     name: 'Gestión y formulación de proyectos tecnológicos',
     count: 2,
   },
+  // Siglas (10-dic-2026): una sigla que no está en el léxico y una frase cuyas
+  // iniciales forman «IA» sin serlo.
+  {
+    domain: 'EDUCATION',
+    specialty: 'ACADEMIC_MANAGEMENT',
+    code: 'quality_management_system',
+    name: 'Implementación del SGC institucional',
+    count: 1,
+  },
+  {
+    domain: 'EDUCATION',
+    specialty: 'ACADEMIC_MANAGEMENT',
+    code: 'applied_research',
+    name: 'Investigación aplicada en el aula',
+    count: 1,
+  },
 ];
 
 const DOCS = CATALOG.map((item) => {
@@ -412,6 +428,94 @@ describe('buscador de skills · conjunto de referencia', () => {
       expect(terms.map((term) => term.text)).toEqual(['diseno', 'ux/ui']);
       expect(terms[0].alternatives).toContain('design');
       expect(terms[1].alternatives).toContain('experiencia de usuario');
+    });
+  });
+
+  describe('mientras se escribe (10-dic-2026)', () => {
+    const ia = () => [...codes('IA')].sort();
+
+    it('«inteligencia» ya encuentra las skills de IA, después de lo literal', () => {
+      const result = codes('inteligencia');
+      expect(result).toEqual(expect.arrayContaining(ia()));
+      expect(matchOf('inteligencia', 'generative_ai_learning_content')).toEqual(
+        [{ term: 'inteligencia', field: 'skill', via: 'IA' }],
+      );
+    });
+
+    it('«inteligencia a», «inteligencia art» e «intelig» también', () => {
+      for (const q of ['inteligencia a', 'inteligencia art', 'intelig']) {
+        expect(codes(q)).toEqual(expect.arrayContaining(ia()));
+      }
+    });
+
+    it('«inteligencia de neg» completa «inteligencia de negocios» (BI), no IA', () => {
+      const result = codes('inteligencia de neg');
+      expect(result).toContain('power_bi_dashboards');
+      expect(result).not.toContain('generative_ai_learning_content');
+    });
+
+    it('lo anterior al final se interpreta como siempre: «diseño inteligencia»', () => {
+      expect(codes('diseño inteligencia')).toEqual(
+        expect.arrayContaining(['generative_ai_learning_content']),
+      );
+      expect(codes('diseño inteligencia')).not.toContain(
+        'machine_learning_models',
+      );
+    });
+
+    it('no completa lo que ya es una forma del léxico ni su inicio («desar»)', () => {
+      expect(parseSkillQuery('desarrollo').completion).toBeNull();
+      expect(parseSkillQuery('desar').completion).toBeNull();
+      // Una palabra a medias completa desde 5 letras.
+      expect(parseSkillQuery('inte').completion).toBeNull();
+      expect(parseSkillQuery('intel').completion).not.toBeNull();
+    });
+
+    it('solo agrega: lo que ya coincidía conserva puntuación y motivo', () => {
+      const before = search('experiencia').find(
+        (hit) => hit.item.code === 'customer_experience',
+      );
+      expect(before?.result.matches).toEqual([
+        { term: 'experiencia', field: 'skill', via: null },
+      ]);
+      // Y ahora también trae UX por «experiencia de usuario».
+      expect(codes('experiencia')).toEqual(
+        expect.arrayContaining(['customer_experience', 'ux_ui_prototyping']),
+      );
+      expect(codes('experiencia')[0]).toBe('customer_experience');
+    });
+  });
+
+  describe('siglas (10-dic-2026)', () => {
+    it('una frase de 3+ palabras encuentra sus siglas como palabra exacta', () => {
+      expect(codes('sistema de gestión de calidad')).toContain(
+        'quality_management_system',
+      );
+      expect(
+        matchOf('sistema de gestión de calidad', 'quality_management_system'),
+      ).toEqual([
+        { term: 'sistema de gestion de calidad', field: 'skill', via: 'SGC' },
+      ]);
+    });
+
+    it('con 2 palabras no se deducen siglas («investigación aplicada» no es IA)', () => {
+      expect(parseSkillQuery('investigación aplicada').acronym).toBeNull();
+      expect(codes('investigación aplicada')).toEqual(['applied_research']);
+    });
+
+    it('de siglas a frase no: «IA» no encuentra «Investigación aplicada»', () => {
+      expect(codes('IA')).not.toContain('applied_research');
+      expect(codes('IA')).toHaveLength(3);
+    });
+
+    it('siglas del catálogo real con su significado', () => {
+      expect(codes('inteligencia de negocios')).toContain(
+        'power_bi_dashboards',
+      );
+      expect(codes('aprendizaje automático')).toEqual([
+        'machine_learning_models',
+      ]);
+      expect(codes('ML')).toEqual(['machine_learning_models']);
     });
   });
 

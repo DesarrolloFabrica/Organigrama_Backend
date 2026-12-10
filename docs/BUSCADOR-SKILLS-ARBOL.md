@@ -196,6 +196,52 @@ Resultados por consulta (número de sugerencias, antes → ahora):
 - «TIC» encuentra por el código una skill de soporte (`ticket…`) en cuarto lugar.
 - **Las herramientas (React, Python, Figma, Excel, Power BI) no son skills en MC1:** viven en `fields[].tools` y hoy no se pueden buscar. Por eso «power bi» da 0.
 
+#### Escritura progresiva y siglas (10-dic-2026, léxico `2026-12-10.1`)
+
+**Motivo.** En producción, el 10-dic, se escribió «inteligencia» en el buscador y solo apareció 1 skill. Las equivalencias de «inteligencia artificial» (IA, AI…) solo se activaban con la frase completa. El usuario pidió que una misma cosa escrita de otra forma encuentre lo mismo.
+
+**Reglas nuevas** (`competency-tree/competency-tree-skill-search.ts`). Solo **agregan** coincidencias. Lo que ya coincidía conserva su puntuación y su motivo, y la interpretación de la consulta no cambia.
+- **Frase que se está escribiendo (`completion`).** Si el final de la consulta empieza una frase del léxico, se buscan también la frase y sus formas.
+  - Pesos: 0,7 para la frase y sus equivalentes; 0,55 para los relacionados.
+  - «inteligencia», «intel», «inteligencia a» e «inteligencia art» completan «inteligencia artificial» y encuentran las skills de IA.
+  - Lo anterior a ese final se interpreta como siempre: «diseño inteligencia» = diseño Y la frase.
+  - Una palabra a medias completa desde 5 letras, salvo que pueda ser el inicio de una forma de una sola palabra del léxico («desar» → «desarrollo»).
+  - No se completa lo que ya es una forma del léxico («desarrollo», «interfaz»).
+  - Máximo 5 frases a la vez.
+- **Siglas de la consulta (`acronym`).**
+  - Con 3 a 6 palabras con contenido se buscan también sus iniciales, solo como palabra exacta y con peso 0,6. Ejemplo: «sistema de gestión de calidad» → «SGC».
+  - Con 2 palabras no: «investigación aplicada» no es IA.
+- **De siglas a frase no.** Se probó sobre el catálogo real y todo lo que encontraba era ruido:
+  - API → «administración de procesos institucionales»;
+  - STEM → «soporte técnico especializado en mantenimiento»;
+  - SLA → «student lifecycle advising»;
+  - BI → «brand identity».
+  - Por eso cada sigla con su significado se escribe en el léxico.
+- **Léxico.** Nuevas entradas con las siglas que aparecen en los nombres del catálogo real y su significado: BI, ML, API, ETL, KPI, SLA/ANS, PQRS/PQR, NIIF/IFRS, TI/IT, QA, RSE, PEI, SIEE, LMS, STEM/STEAM, CI/CD, ATS, LAN/WAN y SST.
+- **Interfaz.** No cambia: el motivo ya se muestra como «por «IA»».
+
+**Calibración.** Catálogo de la copia local de datos reales del 9-dic: 121 perfiles y 455 skills. Se extrajo con la API local, sin tocar producción. Número de sugerencias, antes → ahora:
+
+| Consulta | Antes | Ahora | Observación |
+|---|---|---|---|
+| intel / inteligencia | 9 / 1 | 14 / 14 | Las 6 de IA y las de *business intelligence* («inteligencia de negocios»); primero lo literal |
+| inteligencia a / inteligencia art | 1 / 1 | 6 / 6 | Las mismas 6 que «IA» |
+| inteligencia artificial / IA / AI | 6 | 6 | Sin cambios |
+| peticiones quejas y reclamos | 0 | 4 | Las de PQRS |
+| tecnologías de la información | 0 | 17 | Soporte TI y proyectos IT |
+| inteligencia de negocios | 0 | 8 | Especialidad Business Intelligence |
+| aprendizaje automático / ML | 0 / 0 | 2 / 2 | Machine learning |
+| QA / aseguramiento de calidad | 1 / 4 | 10 / 10 | Aseguramiento de calidad académica |
+| proyecto educativo institucional | 0 | 1 | «… (PEI / SIEE)» |
+| experiencia / servicio / recursos | 1 / 27 / 9 | 4 / 42 / 18 | Completan «experiencia de usuario», «servicio al cliente» y «recursos humanos» |
+
+- **Regresión.** El conjunto calibrado el 7-dic (desarrollo, programación, diseño, diseño ux/ui, educación, pedagogía, tecnología, video, marketing, datos, gestión, ux, tic…) no cambia.
+- **Pérdidas.** Ninguna consulta pierde resultados.
+
+**Límites conocidos.**
+- «inteligencia» sola es ambigua: trae IA y BI, y la fila «Todas las skills con «inteligencia»» las incluye a las dos.
+- Lo escrito sigue coincidiendo por inicio de palabra desde 2 letras, así que «BI» todavía encuentra «Bidding» por debajo de lo exacto. No cambió.
+
 ### `GET /api/org-chart/competency-tree-search`
 
 | Parámetro | Uso |
