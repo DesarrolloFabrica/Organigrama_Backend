@@ -4,6 +4,19 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 10-dic-2026 (tarde): términos del buscador de skills también por herramientas del perfil y hoja de vida, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción** (verificada en Cloud Run el 10-dic-2026, 14:59 UTC):
+>   - backend `organigrama-backend-robusto-8a6fc59` (`8a6fc59`, rama `feat/skills-fuentes-20261210`, sobre `66167dd` = `d1d111b` + docs) al 100 %, etiqueta `menciones`. Cloud Build `82edf677`, 7/7 fotos;
+>   - frontend sin cambios: `organigrama-frontend-robusto-8e77c45` al 100 %, etiqueta `coordinadores`.
+> - **Qué cambió:** un término («IA», «Excel») se cumple también si la persona lo menciona en las herramientas de su perfil MC1 o en las skills extraídas de su hoja de vida (nunca la evidencia), solo por palabras completas. Las menciones no son skills elegibles y el explorador no cambia. Léxico `2026-12-10.2` (herramientas → concepto). Regla 4e de `docs/BUSCADOR-SKILLS-ARBOL.md`. Sin migraciones ni cambios de frontend.
+> - **Validación:**
+>   - jest de `src/org-chart`: 858 OK; catálogo sin pérdidas en 105 consultas; en la copia local, «IA» pasa de 6 a 36 personas y «Excel» de 0 a 24;
+>   - candidata con 51 campos de configuración iguales a `d1d111b`; arranque con un reintento de conexión a la base (el segundo conectó); 7 fotos; salud 200; 401 sin sesión; dev-login 404; CORS del frontend productivo 204.
+> - **Pendiente:** prueba con sesión real. Si la lectura de la hoja de vida fallara en producción, el término sigue con las herramientas y queda el aviso «Skills de hoja de vida no disponibles» en el registro.
+> - **Siguiente fase (B):** palabras clave registradas perfil por perfil para quien no lo dice en ningún dato (el usuario indicará personas y categorías). Requiere tabla nueva y autorización.
+> - **Base para los próximos despliegues:** cualquier rama de backend debe contener `8a6fc59`.
+> - **Reversión:** solo el backend, `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-d1d111b=100` (etiqueta `siglas`). El frontend no se toca. No hay datos que revertir.
+
 > **Actualización del 10-dic-2026: escritura progresiva y siglas en el buscador de skills, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción** (verificada en Cloud Run el 10-dic-2026, 13:23 UTC):
 >   - backend `organigrama-backend-robusto-d1d111b` (`d1d111b`, rama `feat/skills-siglas-20261210`, sobre `fcd7c64` = `79840ee` + docs) al 100 %, etiqueta `siglas`. Imagen `sha256:099dd0e3…`, Cloud Build `f723e979`, 7/7 fotos;
