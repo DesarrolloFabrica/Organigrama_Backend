@@ -283,6 +283,7 @@ type TeacherOutsideMapRow = {
   role_name: string | null;
   work_schedule: string | null;
   modality: string | null;
+  program_name: string | null;
 };
 
 /**
@@ -297,7 +298,8 @@ SELECT
   p.document,
   job_role.name AS role_name,
   ct.work_schedule,
-  ct.modality
+  ct.modality,
+  pr.name AS program_name
 FROM core.person p
 LEFT JOIN organigrama.org_chart_person_override person_override
   ON person_override.version_id = $1::bigint
@@ -305,6 +307,7 @@ LEFT JOIN organigrama.org_chart_person_override person_override
 INNER JOIN core.role job_role
   ON job_role.id = COALESCE(person_override.role_id_override, p.role_id)
 LEFT JOIN core.contract_type ct ON ct.id = p.contract_type_id
+LEFT JOIN core.program pr ON pr.id = p.program_id
 WHERE p.is_active = true
   AND job_role.name ILIKE '%docente%'
 ORDER BY p.id
@@ -785,6 +788,7 @@ export class OrgChartDirectoryExportService {
         roleName: text(resolved.roleName),
         workSchedule: row.work_schedule,
         modality: row.modality,
+        programName: row.program_name,
         bossIds: resolved.bosses.map((boss) => boss.personId),
       });
       for (const boss of resolved.bosses) {
@@ -826,6 +830,7 @@ export class OrgChartDirectoryExportService {
         roleName: text(row.role_name),
         workSchedule: row.work_schedule,
         modality: row.modality,
+        programName: row.program_name,
         bossIds: [],
       });
     }

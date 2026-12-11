@@ -84,6 +84,8 @@ export type FuenteDocente = {
   workSchedule: string | null;
   /** core.contract_type.modality («PRESENCIAL», «VIRTUAL»…). */
   modality: string | null;
+  /** core.program.name: se muestra solo si no hay tipo de contrato. */
+  programName: string | null;
   /** Jefes efectivos en la versión vigente (vacío = sin líder). */
   bossIds: string[];
 };
@@ -124,20 +126,26 @@ const CARGO_DOCENTE = 'Docente';
  * «Docente · Tiempo completo · Presencial»: los segmentos de `teacherJobTitle`
  * en tipo oración. Un cargo efectivo distinto de «DOCENTE» (p. ej. «DOCENTE
  * MEDIOS AUDIOVISUALES») se conserva como primer segmento.
+ * Sin tipo de contrato en Core (ni jornada ni modalidad), se muestra su
+ * programa: «Docente · Programa Investigativo» (decisión del 11-dic-2026).
  */
 export function cargoDocente(
   roleName: string | null | undefined,
   workSchedule: string | null | undefined,
   modality: string | null | undefined,
+  programName?: string | null,
 ): string {
   const base = String(roleName ?? '').trim();
   const jornada = String(workSchedule ?? '')
     .trim()
     .replace(/^DOCENTES?\s+/i, '');
+  const modalidad = String(modality ?? '').trim();
+  const programa = String(programName ?? '').trim();
   return [
     base ? tipoOracion(base) : CARGO_DOCENTE,
     jornada ? tipoOracion(jornada) : '',
-    String(modality ?? '').trim() ? tipoOracion(String(modality)) : '',
+    modalidad ? tipoOracion(modalidad) : '',
+    !jornada && !modalidad && programa ? tipoTitulo(acentuar(programa)) : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -154,12 +162,22 @@ const ORTOGRAFIA_ESCUELAS: Readonly<Record<string, string>> = {
   ACADEMICA: 'ACADÉMICA',
   OPERACION: 'OPERACIÓN',
   TRANSFORMACION: 'TRANSFORMACIÓN',
+  // Nombres de programa (cargo de los docentes sin tipo de contrato).
+  BASICA: 'BÁSICA',
+  BASICAS: 'BÁSICAS',
+  PUBLICA: 'PÚBLICA',
+  PUBLICO: 'PÚBLICO',
 };
 
 function acentuar(nombre: string): string {
   return conTildes(nombre)
     .split(/(\s+|[()])/)
-    .map((t) => ORTOGRAFIA_ESCUELAS[t.toUpperCase()] ?? t)
+    .map((t) => {
+      const T = t.toUpperCase();
+      if (ORTOGRAFIA_ESCUELAS[T]) return ORTOGRAFIA_ESCUELAS[T];
+      // «…CION» en mayúsculas siempre lleva tilde en singular (ADMINISTRACIÓN).
+      return t === T && /^[A-ZÑ]{2,}CION$/.test(T) ? `${T.slice(0, -4)}CIÓN` : t;
+    })
     .join('');
 }
 
@@ -185,7 +203,7 @@ export function construirModeloDocentes(f: FuenteDocentes): PdfDocentesModel {
     docentePorId.set(id, {
       id,
       nombre: nombreVisible(d.fullName),
-      cargo: cargoDocente(d.roleName, d.workSchedule, d.modality),
+      cargo: cargoDocente(d.roleName, d.workSchedule, d.modality, d.programName),
     });
     const jefes = [...new Set(d.bossIds.map((b) => b.trim()))].filter(
       (b) => b && b !== id,

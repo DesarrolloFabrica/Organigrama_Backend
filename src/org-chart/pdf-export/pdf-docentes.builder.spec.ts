@@ -35,6 +35,7 @@ const docente = (
   roleName: 'DOCENTE',
   workSchedule: 'DOCENTES TIEMPO COMPLETO',
   modality: 'PRESENCIAL',
+  programName: 'INGENIERIA DE SISTEMAS',
   bossIds,
   ...extra,
 });
@@ -63,6 +64,32 @@ describe('cargoDocente (cargo del contrato, como el buscador de skills)', () => 
   it('sin contrato → «Docente»', () => {
     expect(cargoDocente('DOCENTE', null, null)).toBe('Docente');
     expect(cargoDocente('', '', ' ')).toBe('Docente');
+  });
+
+  it('sin tipo de contrato, el programa del docente; con contrato, nunca el programa', () => {
+    expect(cargoDocente('DOCENTE', null, null, 'PROGRAMA INVESTIGATIVO')).toBe(
+      'Docente · Programa Investigativo',
+    );
+    expect(cargoDocente('DOCENTE', null, null, 'INGENIERIA DE SISTEMAS')).toBe(
+      'Docente · Ingeniería de Sistemas',
+    );
+    expect(cargoDocente('DOCENTE', null, null, '  ')).toBe('Docente');
+    // Tildes en los nombres de programa (la base los guarda sin ellas).
+    expect(cargoDocente('DOCENTE', null, null, 'ADMINISTRACION PUBLICA')).toBe(
+      'Docente · Administración Pública',
+    );
+    expect(
+      cargoDocente('DOCENTE', null, null, 'ESPECIALIZACION EN SEGURIDAD Y SALUD EN EL TRABAJO'),
+    ).toBe('Docente · Especialización en Seguridad y Salud en el Trabajo');
+    expect(cargoDocente('DOCENTE', null, null, 'CIENCIAS BASICAS')).toBe(
+      'Docente · Ciencias Básicas',
+    );
+    expect(
+      cargoDocente('DOCENTE', 'DOCENTES TIEMPO COMPLETO', 'PRESENCIAL', 'PROGRAMA INVESTIGATIVO'),
+    ).toBe('Docente · Tiempo completo · Presencial');
+    expect(cargoDocente('DOCENTE', null, 'VIRTUAL', 'PROGRAMA INVESTIGATIVO')).toBe(
+      'Docente · Virtual',
+    );
   });
 
   it('conserva un cargo de docente distinto de «DOCENTE»', () => {
@@ -111,7 +138,7 @@ describe('construirModeloDocentes', () => {
 
   it('docentes sin foto: solo id, nombre (tipo título) y cargo del contrato', () => {
     const m = construir(
-      [docente('10', ['1'], { workSchedule: null, modality: null })],
+      [docente('10', ['1'], { workSchedule: null, modality: null, programName: null })],
       [lider('1')],
     );
     expect(m.lideres[0].docentes[0]).toEqual({

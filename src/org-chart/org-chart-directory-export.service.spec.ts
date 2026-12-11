@@ -563,6 +563,7 @@ describe('OrgChartDirectoryExportService', () => {
       role_name: 'DOCENTE',
       work_schedule: 'DOCENTES MEDIO TIEMPO',
       modality: 'VIRTUAL',
+      program_name: 'PROGRAMA INVESTIGATIVO',
       ...extra,
     });
 
@@ -640,6 +641,7 @@ describe('OrgChartDirectoryExportService', () => {
           roleName: 'DOCENTE',
           workSchedule: 'DOCENTES TIEMPO COMPLETO',
           modality: 'PRESENCIAL',
+          programName: null,
           bossIds: ['10'],
         },
         {
@@ -648,6 +650,7 @@ describe('OrgChartDirectoryExportService', () => {
           roleName: 'DOCENTE',
           workSchedule: 'DOCENTES MEDIO TIEMPO',
           modality: 'VIRTUAL',
+          programName: 'PROGRAMA INVESTIGATIVO',
           bossIds: [],
         },
       ]);
