@@ -27,7 +27,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { ErrorAutenticacion, VerificadorIdentidad } from './autenticacion';
 import { leerConfig, validarConfig, type ConfigRenderizador } from './config';
-import { CONTRATO, dimensiones, ErrorContrato, tipoImagen, validarSolicitud } from './contrato';
+import { CONTRATO_DOCENTES, dimensiones, ErrorContrato, tipoImagen, validarSolicitud } from './contrato';
 import { ErrorRender, MotorPdf, type FotoEntrada } from './motor';
 import { plantilla } from './plantilla';
 import { registro } from './registro';
@@ -117,6 +117,9 @@ export function crearServidor(config: ConfigRenderizador) {
 
       // Fotos: solo las anunciadas en la solicitud; firma, bytes y dimensiones.
       const archivos = partes.getAll('foto');
+      if (s.contrato === CONTRATO_DOCENTES && archivos.length) {
+        throw new ErrorSolicitud(400, 'PDF_SOLICITUD_INVALIDA', 'El documento de docentes no admite fotos.');
+      }
       if (archivos.length > config.maxFotos) throw new ErrorSolicitud(413, 'PDF_SOLICITUD_DEMASIADO_GRANDE', `Más de ${config.maxFotos} fotos.`);
       const fotos = new Map<string, FotoEntrada>();
       let rechazadas = 0;
@@ -146,7 +149,7 @@ export function crearServidor(config: ConfigRenderizador) {
       res.writeHead(200, {
         'Content-Type': 'application/pdf',
         'Content-Length': r.pdf.length,
-        'X-Pdf-Contrato': CONTRATO,
+        'X-Pdf-Contrato': s.contrato,
         'X-Pdf-Paginas': String(r.paginas),
         'X-Pdf-Fotos': String(r.fotosIncrustadas),
         'X-Pdf-Fotos-Danadas': String(r.fotosDanadas + rechazadas),

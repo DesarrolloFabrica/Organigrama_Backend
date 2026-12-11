@@ -39,8 +39,8 @@ type IconosManifiesto = {
 };
 
 /** Orden de los scripts de la plantilla (todos cuelgan de window.Proto). */
-const SCRIPTS = ['utilidades.js', 'paginas.js', 'arranque.js'];
-const ESTILOS = ['base.css', 'composiciones.css'];
+const SCRIPTS = ['utilidades.js', 'paginas.js', 'docentes.js', 'arranque.js'];
+const ESTILOS = ['base.css', 'composiciones.css', 'docentes.css'];
 const MIME: Record<string, string> = { webp: 'image/webp', png: 'image/png', woff2: 'font/woff2' };
 
 /** Carpeta de la plantilla: junto al servicio (dist/src → ../../plantilla) o en el cwd. */

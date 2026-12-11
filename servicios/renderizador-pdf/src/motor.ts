@@ -21,7 +21,7 @@
  */
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type { ConfigRenderizador } from './config';
-import type { PdfDocumentModel } from './contrato';
+import type { ModeloPdf } from './contrato';
 import { construirHtmlPdf } from './html';
 import { plantilla } from './plantilla';
 import { registro } from './registro';
@@ -122,7 +122,7 @@ export class MotorPdf {
   }
 
   async generar(entrada: {
-    modelo: PdfDocumentModel;
+    modelo: ModeloPdf;
     fotos: ReadonlyMap<string, FotoEntrada>;
     senal: AbortSignal;
   }): Promise<ResultadoRender> {
@@ -231,7 +231,7 @@ export class MotorPdf {
    * misma plantilla). NO se publica por HTTP: lo usan solo herramientas
    * locales de operador (vista de lectura de QA y de la copia de datos reales).
    */
-  async documentoHtml(modelo: PdfDocumentModel, originales: ReadonlyMap<string, FotoEntrada>): Promise<string> {
+  async documentoHtml(modelo: ModeloPdf, originales: ReadonlyMap<string, FotoEntrada>): Promise<string> {
     const browser = await this.navegador();
     const contexto = await contextoAislado(browser, { bloqueadas: 0 });
     try {
@@ -243,7 +243,7 @@ export class MotorPdf {
 
   private async prepararHtml(
     page: Page,
-    modelo: PdfDocumentModel,
+    modelo: ModeloPdf,
     originales: ReadonlyMap<string, FotoEntrada>,
   ): Promise<{ html: string; fotos: Record<string, string>; danadas: number }> {
     const { fotos, danadas } = await this.optimizarFotos(page, originales);

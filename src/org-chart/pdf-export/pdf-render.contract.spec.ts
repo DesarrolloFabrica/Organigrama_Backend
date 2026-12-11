@@ -11,11 +11,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CONTRATO,
+  CONTRATO_DOCENTES,
+  type PdfDocentesModel as PdfDocentesModelRender,
+  type PdfDocumentModel as PdfDocumentModelRender,
   validarSolicitud,
 } from '../../../servicios/renderizador-pdf/src/contrato';
 import { AREA_COORDINATION_EMBLEMS } from '../html-export/coordination-emblems.config';
 import type { CoordinationPlacement } from '../org-chart-directory-coordinations';
-import { CONTRATO_RENDER } from './pdf-render.client';
+import { construirModeloDocentes } from './pdf-docentes.builder';
+import { CONTRATO_RENDER, CONTRATO_RENDER_DOCENTES } from './pdf-render.client';
 import {
   construirEstructuraPdf,
   personasDelDocumento,
@@ -96,8 +100,66 @@ describe('contrato organigrama-pdf/1 (backend ↔ renderizador)', () => {
       JSON.parse(JSON.stringify({ contrato: CONTRATO_RENDER, modelo, fotos })),
       ICONOS,
     );
-    expect(s.modelo.total).toBe(modelo.total);
+    expect((s.modelo as PdfDocumentModelRender).total).toBe(modelo.total);
     expect(Object.keys(s.fotos)).toHaveLength(5);
+  });
+
+  it('docentes: ambos lados declaran la misma versión del contrato', () => {
+    expect(CONTRATO_RENDER_DOCENTES).toBe(CONTRATO_DOCENTES);
+  });
+
+  it('docentes: un modelo del backend (con líder inactivo, sin líder y docente con dos jefes) pasa la validación estricta', () => {
+    const lider = (id: string, activo = true) => ({
+      personId: id,
+      fullName: `LÍDER ÑANDÚ ${id}`,
+      roleName: 'COORDINADOR DE PROGRAMA',
+      schoolName: 'ESCUELA DE INGENIERIAS',
+      areaName: 'OPERACION ACADEMICA',
+      activo,
+      coordinacionArea: id === '1' ? 'OPERACION ACADEMICA' : 'ESPECIALIZACIONES',
+      superiores: [],
+    });
+    const modelo = construirModeloDocentes({
+      docentes: [
+        { personId: '10', fullName: "ANA O'NEILL", roleName: 'DOCENTE', workSchedule: 'DOCENTES TIEMPO COMPLETO', modality: 'PRESENCIAL', bossIds: ['1'] },
+        { personId: '11', fullName: 'Beto Doble', roleName: 'DOCENTE', workSchedule: null, modality: null, bossIds: ['1', '2'] },
+        { personId: '12', fullName: 'CARLA SIN JEFE', roleName: 'DOCENTE', workSchedule: 'DOCENTES MEDIO TIEMPO', modality: 'VIRTUAL', bossIds: [] },
+      ],
+      lideres: new Map([
+        ['1', lider('1')],
+        ['2', lider('2', false)],
+      ]),
+      versionLabel: 'Versión sintética · v1 (activa)',
+      generadoEn: new Date('2026-12-11T15:00:00Z'),
+    });
+    const s = validarSolicitud(
+      JSON.parse(
+        JSON.stringify({ contrato: CONTRATO_RENDER_DOCENTES, modelo, fotos: {} }),
+      ),
+      ICONOS,
+    );
+    const m = s.modelo as PdfDocentesModelRender;
+    expect(m.totalDocentes).toBe(3);
+    // Orden por coordinación: Especializaciones (2) antes que Operación Académica (1).
+    expect(
+      m.lideres.map((l) => [l.id, l.docentes.length, l.inactivo, l.coordinacion]),
+    ).toEqual([
+      ['2', 1, true, 'especializaciones'],
+      ['1', 2, false, 'operacionAcademica'],
+    ]);
+    expect(m.sinLider.map((d) => d.id)).toEqual(['12']);
+    expect(m.coordinaciones.map((c) => c.clave)).toEqual([
+      'especializaciones',
+      'operacionAcademica',
+    ]);
+    // Subcoordinación (escuela) solo dentro de Operación Académica.
+    expect(m.subcoordinaciones.map((s) => [s.clave, s.coordinacion, s.seccion.icono])).toEqual([
+      ['operacionAcademica-escuelaIngenierias', 'operacionAcademica', 'escuelaIngenierias'],
+    ]);
+    expect(m.lideres.map((l) => l.subcoordinacion)).toEqual([
+      '',
+      'operacionAcademica-escuelaIngenierias',
+    ]);
   });
 
   it('todo icono que el backend puede asignar existe en la plantilla del renderizador', () => {

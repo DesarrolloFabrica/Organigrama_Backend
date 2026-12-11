@@ -136,7 +136,13 @@ describe('OrgChartDirectoryExportService', () => {
   let audit: { record: jest.Mock; recordBestEffort: jest.Mock };
   let orgChartService: { getRoleNameOverridesForVersion: jest.Mock };
   /** Doble del generador PDF (el renderizador se prueba en servicios/renderizador-pdf). */
-  let pdfExport: { conTurno: jest.Mock; generar: jest.Mock };
+  let pdfExport: {
+    conTurno: jest.Mock;
+    generar: jest.Mock;
+    generarDocentes: jest.Mock;
+  };
+  /** Docentes activos (consulta propia del PDF de docentes). */
+  let teacherRows: Record<string, unknown>[];
   let granted: string[];
   /** Personas retiradas del mapa vigente (supresión ACTIVE). */
   let hiddenIds: Set<string>;
@@ -149,6 +155,7 @@ describe('OrgChartDirectoryExportService', () => {
   beforeEach(async () => {
     granted = [HTML, XLS];
     rows = syntheticRows();
+    teacherRows = [];
     overrides = { byPerson: new Map(), byRelation: new Map() };
     planSeenByQuery = undefined;
     planSeenByOverrides = undefined;
@@ -156,7 +163,11 @@ describe('OrgChartDirectoryExportService', () => {
     steps = [];
     const query = jest
       .fn<Promise<unknown>, [string, unknown[]]>()
-      .mockImplementation(() => {
+      .mockImplementation((sql: string) => {
+        if (sql.includes("ILIKE '%docente%'")) {
+          steps.push('docentes');
+          return Promise.resolve(teacherRows.map((row) => ({ ...row })));
+        }
         steps.push('directorio');
         planSeenByQuery = getOrgChartVersionReadPlan();
         // Copia: cada descarga recibe filas nuevas, como de PostgreSQL.
@@ -246,6 +257,14 @@ describe('OrgChartDirectoryExportService', () => {
           buffer: Buffer.from('%PDF-1.4 sintético'),
           personas: entrada.personas.length,
           stats: {},
+        });
+      }),
+      generarDocentes: jest.fn((entrada: { docentes: unknown[] }) => {
+        steps.push('generar pdf docentes');
+        return Promise.resolve({
+          buffer: Buffer.from('%PDF-1.4 sintético'),
+          docentes: entrada.docentes.length,
+          paginas: 3,
         });
       }),
     };
@@ -530,6 +549,227 @@ describe('OrgChartDirectoryExportService', () => {
       await expect(
         service.exportActivePdf(exportViewer(AUTHORIZED)),
       ).rejects.toThrow(ServiceUnavailableException);
+    });
+  });
+
+  describe('PDF «Docentes por líder» (mismo permiso y auditoría que el PDF)', () => {
+    const fueraDelMapa = (
+      id: string,
+      extra: Record<string, unknown> = {},
+    ): Record<string, unknown> => ({
+      person_id: id,
+      full_name: `Docente Fuera ${id}`,
+      document: `00000000${id}`,
+      role_name: 'DOCENTE',
+      work_schedule: 'DOCENTES MEDIO TIEMPO',
+      modality: 'VIRTUAL',
+      ...extra,
+    });
+
+    beforeEach(() => {
+      rows = rows.map((r) =>
+        r.person_id === '11'
+          ? { ...r, work_schedule: 'DOCENTES TIEMPO COMPLETO', modality: 'PRESENCIAL' }
+          : r,
+      );
+      teacherRows = [
+        fueraDelMapa('11'), // ya está en el mapa: se toma del mapa
+        fueraDelMapa('20'),
+        fueraDelMapa('21'), // coordinación retirada
+        fueraDelMapa('22', { full_name: 'VACANTE DOCENTE' }),
+        fueraDelMapa('23', { role_name: 'LÍDER DOCENTE' }),
+      ];
+      hiddenIds = new Set(['21']);
+    });
+
+    it('sin ORG_DIRECTORY_EXPORT_PDF → 403 DENIED, sin turno ni consultas', async () => {
+      granted = [HTML, XLS];
+      await expect(
+        service.exportActivePdfDocentes(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ForbiddenException);
+      expect(permissionService.getPersistedPermissionCodes).toHaveBeenCalledWith(
+        '100',
+        [PDF],
+      );
+      expect(pdfExport.conTurno).not.toHaveBeenCalled();
+      expect(dataSource.query).not.toHaveBeenCalled();
+      expect(audit.recordBestEffort).toHaveBeenCalledWith({
+        personId: '100',
+        format: 'pdf',
+        result: 'DENIED',
+        errorCode: 'FORBIDDEN',
+      });
+    });
+
+    it('turno → una instantánea de solo lectura (mapa + docentes fuera del mapa) → generación', async () => {
+      granted = [PDF];
+      await service.exportActivePdfDocentes(exportViewer(AUTHORIZED));
+      expect(steps).toEqual([
+        'turno pdf',
+        'connect',
+        'start REPEATABLE READ',
+        'SET TRANSACTION READ ONLY',
+        'directorio',
+        'ocultas',
+        'overrides',
+        'docentes',
+        'commit',
+        'release',
+        'generar pdf docentes',
+      ]);
+      expect(dataSource.query.mock.calls.at(-1)?.[1]).toEqual(['7']);
+      expect(pdfExport.generar).not.toHaveBeenCalled();
+    });
+
+    it('docentes del mapa con su jefe directo y docentes fuera del mapa sin líder; sin vacantes, líderes docentes ni retirados', async () => {
+      granted = [PDF];
+      await service.exportActivePdfDocentes(exportViewer(AUTHORIZED));
+      const [[entrada]] = pdfExport.generarDocentes.mock.calls as [
+        [
+          {
+            docentes: Array<Record<string, unknown>>;
+            lideres: Map<string, Record<string, unknown>>;
+            versionLabel: string;
+          },
+        ],
+      ];
+      expect(entrada.docentes).toEqual([
+        {
+          personId: '11',
+          fullName: 'Docente Sintético',
+          roleName: 'DOCENTE',
+          workSchedule: 'DOCENTES TIEMPO COMPLETO',
+          modality: 'PRESENCIAL',
+          bossIds: ['10'],
+        },
+        {
+          personId: '20',
+          fullName: 'Docente Fuera 20',
+          roleName: 'DOCENTE',
+          workSchedule: 'DOCENTES MEDIO TIEMPO',
+          modality: 'VIRTUAL',
+          bossIds: [],
+        },
+      ]);
+      expect([...entrada.lideres.values()]).toEqual([
+        {
+          personId: '10',
+          fullName: 'Persona Sintética Uno',
+          roleName: 'COORDINADOR',
+          schoolName: '',
+          areaName: 'Área Sintética',
+          activo: true,
+          // Sin la raíz en las filas, 10 no cuelga de ninguna coordinación.
+          coordinacionArea: null,
+          // Superiores (del más cercano al más lejano): ahí se busca su escuela.
+          superiores: [
+            { personId: '1', fullName: 'Jefe Sintético', roleName: '' },
+          ],
+        },
+      ]);
+      expect(entrada.versionLabel).toBe('Versión actual · current (activa)');
+      const serialized = JSON.stringify([
+        entrada.docentes,
+        [...entrada.lideres.values()],
+      ]);
+      for (const pii of ['0000000001', '0000000002', '@example.test', '3000000001']) {
+        expect(serialized).not.toContain(pii);
+      }
+    });
+
+    it('coordinación del líder: la de cuyo árbol cuelga (misma regla que las pestañas del Excel)', async () => {
+      granted = [PDF];
+      rows = [
+        {
+          ...syntheticRows()[0],
+          person_id: '1',
+          boss_id: null,
+          relation_id: null,
+          full_name: 'Raíz Sintética',
+          area_name: 'Dirección Sintética',
+          base_role_name: 'DIRECTOR',
+        },
+        ...rows,
+      ];
+      teacherRows = [];
+      await service.exportActivePdfDocentes(exportViewer(AUTHORIZED));
+      const [[entrada]] = pdfExport.generarDocentes.mock.calls as [
+        [{ lideres: Map<string, Record<string, unknown>> }],
+      ];
+      expect(entrada.lideres.get('10')?.coordinacionArea).toBe('Área Sintética');
+    });
+
+    it('jefe inactivo (sin filas propias): nombre de la arista, sin cargo y marcado inactivo', async () => {
+      granted = [PDF];
+      rows = rows
+        .filter((r) => r.person_id === '11')
+        .map((r) => ({ ...r, boss_is_active: false, boss_name: 'Jefe Inactivo' }));
+      teacherRows = [];
+      await service.exportActivePdfDocentes(exportViewer(AUTHORIZED));
+      const [[entrada]] = pdfExport.generarDocentes.mock.calls as [
+        [{ lideres: Map<string, Record<string, unknown>> }],
+      ];
+      expect(entrada.lideres.get('10')).toEqual({
+        personId: '10',
+        fullName: 'Jefe Inactivo',
+        roleName: '',
+        schoolName: '',
+        areaName: '',
+        activo: false,
+        coordinacionArea: null,
+        superiores: [],
+      });
+    });
+
+    it('registra SUCCESS (filas = docentes) y entrega docentes-por-lider-AAAA-MM-DD.pdf', async () => {
+      granted = [PDF];
+      jest.useFakeTimers({ now: new Date('2026-11-24T01:30:00Z') });
+      try {
+        const file = await service.exportActivePdfDocentes(
+          exportViewer(AUTHORIZED),
+        );
+        expect(file.filename).toBe('docentes-por-lider-2026-11-23.pdf');
+        expect(file.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(audit.record).toHaveBeenCalledWith({
+        personId: '100',
+        format: 'pdf',
+        result: 'SUCCESS',
+        versionId: '7',
+        rowCount: 2,
+      });
+    });
+
+    it('fallo del renderizador → 503 con código, ERROR auditado y sin archivo', async () => {
+      granted = [PDF];
+      pdfExport.generarDocentes.mockRejectedValue(
+        new PdfRenderError('PDF_RENDER_CONTRACT_REJECTED', 'detalle interno'),
+      );
+      const error = await service
+        .exportActivePdfDocentes(exportViewer(AUTHORIZED))
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(audit.recordBestEffort).toHaveBeenCalledWith({
+        personId: '100',
+        format: 'pdf',
+        result: 'ERROR',
+        errorCode: 'PDF_RENDER_CONTRACT_REJECTED',
+      });
+    });
+
+    it('generador ocupado → 503 PDF_BUSY sin abrir la instantánea', async () => {
+      granted = [PDF];
+      pdfExport.conTurno.mockRejectedValue(
+        new ServiceUnavailableException({ message: 'ocupado', code: 'PDF_BUSY' }),
+      );
+      await expect(
+        service.exportActivePdfDocentes(exportViewer(AUTHORIZED)),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(runners).toHaveLength(0);
+      expect(pdfExport.generarDocentes).not.toHaveBeenCalled();
     });
   });
 

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { EMISOR_LOCAL } from '../src/autenticacion';
 import type { ConfigRenderizador } from '../src/config';
-import { CONTRATO, type PdfDocumentModel } from '../src/contrato';
+import { CONTRATO, CONTRATO_DOCENTES, type PdfDocentesModel, type PdfDocumentModel } from '../src/contrato';
 import { crearServidor } from '../src/servidor';
 
 export const AUDIENCIA = 'http://renderizador.local';
@@ -168,4 +168,66 @@ export function modeloConGrupos(): PdfDocumentModel {
     },
   ];
   return m;
+}
+
+/**
+ * Modelo organigrama-pdf-docentes/1 sintético: `lideres` líderes con
+ * `porLider` docentes cada uno (el primero con `primero`, para forzar
+ * continuaciones), más `sinLider` docentes sin líder.
+ */
+export function modeloDocentes(o: { lideres?: number; porLider?: number; primero?: number; sinLider?: number } = {}): PdfDocentesModel {
+  const { lideres = 3, porLider = 4, primero = porLider, sinLider = 2 } = o;
+  let siguiente = 1000;
+  const docente = () => {
+    siguiente += 1;
+    return { id: String(siguiente), nombre: `Docente Sintético Número ${siguiente}`, cargo: 'Docente · Tiempo completo · Presencial' };
+  };
+  const lista = Array.from({ length: lideres }, (_, i) => ({
+    id: String(i + 1),
+    nombre: `Líder Sintético ${i + 1}`,
+    cargo: 'COORDINADOR DE PROGRAMA',
+    grupo: i < lideres / 4 ? 'Escuela de Negocios' : 'Escuela de Ingeniería',
+    // Dos coordinaciones y un líder (el inactivo) fuera de ellas.
+    coordinacion: i === 2 ? '' : i < lideres / 2 ? 'operacionAcademica' : 'especializaciones',
+    // En Operación Académica, cada líder en la escuela de su grupo (ordenados por escuela, como los envía el backend).
+    subcoordinacion:
+      i === 2 || i >= lideres / 2 ? '' : i < lideres / 4 ? 'operacionAcademica-escuelaNegocios' : 'operacionAcademica-escuelaIngenierias',
+    inactivo: i === 2,
+    docentes: Array.from({ length: i === 0 ? primero : porLider }, docente),
+  }));
+  const sin = Array.from({ length: sinLider }, docente);
+  return {
+    tipo: 'docentes',
+    version: 'Organigrama · Versión de prueba',
+    fecha: '11 de diciembre de 2026',
+    fechaCorta: '11-dic-2026',
+    totalDocentes: siguiente - 1000,
+    coordinaciones: [
+      { clave: 'operacionAcademica', seccion: { nombre: 'Operación Académica', corto: 'Op. Académica', icono: 'operacionAcademica', color: '#7c3aed' } },
+      { clave: 'especializaciones', seccion: { nombre: 'Especializaciones', corto: 'Especializaciones', icono: 'especializaciones', color: '#0891b2' } },
+    ],
+    subcoordinaciones: [
+      {
+        clave: 'operacionAcademica-escuelaIngenierias',
+        coordinacion: 'operacionAcademica',
+        seccion: { nombre: 'Escuela de Ingenierías', corto: 'Ingenierías', icono: 'escuelaIngenierias', color: '#bc4c00' },
+      },
+      {
+        clave: 'operacionAcademica-escuelaNegocios',
+        coordinacion: 'operacionAcademica',
+        seccion: { nombre: 'Escuela de Negocios', corto: 'Negocios', icono: 'escuelaNegocios', color: '#d7502c' },
+      },
+    ],
+    lideres: lista,
+    sinLider: sin,
+    textos: { docentesPortada: { texto: 'Texto de portada de prueba.', aprobado: false } },
+  };
+}
+
+/** multipart del contrato de docentes (sin fotos). */
+export function formularioDocentes(modelo: unknown, extra?: (fd: FormData) => void): FormData {
+  const fd = new FormData();
+  fd.append('solicitud', JSON.stringify({ contrato: CONTRATO_DOCENTES, modelo, fotos: {} }));
+  extra?.(fd);
+  return fd;
 }

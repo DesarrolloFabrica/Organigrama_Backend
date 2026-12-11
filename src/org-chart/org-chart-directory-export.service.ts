@@ -44,6 +44,7 @@ import {
   BASE_GENERAL_SHEET_NAME,
   buildDirectoryWorkbookXml,
   directoryExportDateStamp,
+  isTeacherDirectoryRow,
   shouldIncludeDirectoryRow,
   type DirectoryExportRow,
 } from './org-chart-directory-export.util';
@@ -55,6 +56,10 @@ import {
 import { ORG_CHART_ROOT_PERSON_ID } from './photos/photo.config';
 import { OrgChartPdfExportService } from './pdf-export/org-chart-pdf-export.service';
 import { PdfRenderError } from './pdf-export/pdf-render.client';
+import type {
+  FuenteDocente,
+  FuenteLider,
+} from './pdf-export/pdf-docentes.builder';
 
 type DirectoryQueryRow = {
   person_id: string;
@@ -86,6 +91,10 @@ type DirectoryQueryRow = {
   school_id: string | null;
   program_name: string | null;
   contract_type_name: string | null;
+  /** core.contract_type.work_schedule: cargo de docentes (PDF de docentes). */
+  work_schedule: string | null;
+  /** core.contract_type.modality: cargo de docentes (PDF de docentes). */
+  modality: string | null;
   region_name: string | null;
   city_name: string | null;
   campus_name: string | null;
@@ -157,6 +166,8 @@ SELECT
   s.name AS school_name,
   pr.name AS program_name,
   ct.name AS contract_type_name,
+  ct.work_schedule,
+  ct.modality,
   region.name AS region_name,
   city.name AS city_name,
   campus.name AS campus_name,
@@ -232,6 +243,72 @@ export function idCargoEfectivo(
 function text(value: string | null | undefined): string {
   return (value ?? '').trim();
 }
+
+/**
+ * Jefes y cargo resueltos como en el mapa, y la primera fila de cada persona
+ * (los datos personales son los mismos en todas sus ubicaciones).
+ */
+function resolveQueryRows(
+  queryRows: DirectoryQueryRow[],
+  overrides: RoleNameOverrides,
+): {
+  resolvedById: Map<string, ResolvedDirectoryPerson>;
+  firstRowById: Map<string, DirectoryQueryRow>;
+} {
+  const resolvedById = resolveDirectoryPeople(
+    queryRows.map((row) => ({
+      personId: text(row.person_id),
+      bossId: row.boss_id == null ? null : text(row.boss_id),
+      relationId: row.relation_id == null ? null : text(row.relation_id),
+      bossName: text(row.boss_name),
+      bossEduEmail: text(row.boss_edu_email),
+      bossIsActive: row.boss_is_active,
+      baseRoleName: text(row.base_role_name),
+    })),
+    overrides,
+  );
+  const firstRowById = new Map<string, DirectoryQueryRow>();
+  for (const row of queryRows) {
+    const id = text(row.person_id);
+    if (!firstRowById.has(id)) firstRowById.set(id, row);
+  }
+  return { resolvedById, firstRowById };
+}
+
+/** Docente activo que no está en la versión vigente del mapa. */
+type TeacherOutsideMapRow = {
+  person_id: string;
+  full_name: string | null;
+  document: string | null;
+  role_name: string | null;
+  work_schedule: string | null;
+  modality: string | null;
+};
+
+/**
+ * Personas activas con cargo de docente (override por persona de la versión >
+ * cargo base), estén o no en el mapa: el servicio descarta las que sí están
+ * (esas se toman con jefes y cargo del mapa). Solo lectura.
+ */
+const TEACHERS_SQL = `
+SELECT
+  p.id::text AS person_id,
+  p.full_name,
+  p.document,
+  job_role.name AS role_name,
+  ct.work_schedule,
+  ct.modality
+FROM core.person p
+LEFT JOIN organigrama.org_chart_person_override person_override
+  ON person_override.version_id = $1::bigint
+ AND person_override.person_id = p.id
+INNER JOIN core.role job_role
+  ON job_role.id = COALESCE(person_override.role_id_override, p.role_id)
+LEFT JOIN core.contract_type ct ON ct.id = p.contract_type_id
+WHERE p.is_active = true
+  AND job_role.name ILIKE '%docente%'
+ORDER BY p.id
+`;
 
 @Injectable()
 export class OrgChartDirectoryExportService {
@@ -364,6 +441,24 @@ export class OrgChartDirectoryExportService {
   }> {
     return this.runAuditedExport(viewer, 'pdf', () =>
       this.buildPdfFile(viewer),
+    );
+  }
+
+  /**
+   * PDF «Docentes por líder»: cada líder con sus docentes DIRECTOS en la
+   * versión vigente (nombre y cargo del contrato, sin fotos) y los docentes
+   * activos sin líder. Mismo permiso (ORG_DIRECTORY_EXPORT_PDF), misma
+   * auditoría fail-closed (formato «pdf»; filas = docentes) y misma
+   * instantánea de solo lectura que el PDF del organigrama.
+   */
+  async exportActivePdfDocentes(viewer: OrgViewerContext): Promise<{
+    filename: string;
+    buffer: Buffer;
+    versionId: string;
+    rowCount: number;
+  }> {
+    return this.runAuditedExport(viewer, 'pdf', () =>
+      this.pdfExport.conTurno(() => this.buildPdfDocentesFileConTurno(viewer)),
     );
   }
 
@@ -588,18 +683,171 @@ export class OrgChartDirectoryExportService {
         rowCount: personas,
       };
     } catch (error) {
-      if (error instanceof PdfRenderError) {
-        // 503 con mensaje claro; el código técnico queda en la auditoría.
-        throw Object.assign(
-          new ServiceUnavailableException({
-            message:
-              'No se pudo generar el PDF en este momento. Intenta de nuevo.',
-            code: error.codigoAuditoria,
-          }),
-          { codigoAuditoria: error.codigoAuditoria },
+      throw pdfUnavailable(error);
+    }
+  }
+
+  private async buildPdfDocentesFileConTurno(
+    viewer: OrgViewerContext,
+  ): Promise<{
+    filename: string;
+    buffer: Buffer;
+    versionId: string;
+    rowCount: number;
+  }> {
+    // Ubicaciones del mapa + docentes activos fuera del mapa, en UNA instantánea.
+    const {
+      queryRows,
+      overrides,
+      versionLabel,
+      versionId,
+      extra: teacherRows,
+    } = await this.loadActiveDirectoryRows(
+      viewer,
+      async (manager, activeVersionId, hidden) => {
+        const rows = await manager.query<TeacherOutsideMapRow[]>(
+          TEACHERS_SQL,
+          [activeVersionId],
         );
+        return rows.filter((row) => !hidden.has(text(row.person_id)));
+      },
+    );
+    const { resolvedById, firstRowById } = resolveQueryRows(
+      queryRows,
+      overrides,
+    );
+
+    // Coordinación de cada persona: la misma regla de las pestañas del Excel
+    // y del PDF del organigrama (primera coordinación que la contiene).
+    const grouping = groupDirectoryByCoordination(
+      queryRows.map((row) => ({
+        personId: text(row.person_id),
+        bossId: row.boss_id == null ? null : text(row.boss_id),
+        areaName: text(row.area_name),
+        fullName: text(row.full_name),
+      })),
+      ORG_CHART_ROOT_PERSON_ID,
+    );
+    const coordinationAreaById = new Map<string, string>();
+    for (const group of grouping.coordinations) {
+      for (const memberId of group.memberIds) {
+        if (!coordinationAreaById.has(memberId)) {
+          coordinationAreaById.set(memberId, group.areaName);
+        }
       }
-      throw error;
+    }
+
+    // Superiores de un líder, del más cercano al más lejano (todos los jefes
+    // de cada nivel, sin repetir): con ellos se halla su subcoordinación
+    // (escuela de Operación Académica) igual que en el PDF del organigrama.
+    const superioresDe = (personId: string): FuenteLider['superiores'] => {
+      const vistos = new Set<string>([personId]);
+      const lista: Array<FuenteLider['superiores'][number]> = [];
+      let nivel = [personId];
+      while (nivel.length) {
+        const siguiente: string[] = [];
+        for (const id of nivel) {
+          for (const boss of resolvedById.get(id)?.bosses ?? []) {
+            if (vistos.has(boss.personId)) continue;
+            vistos.add(boss.personId);
+            siguiente.push(boss.personId);
+            lista.push({
+              personId: boss.personId,
+              fullName:
+                text(firstRowById.get(boss.personId)?.full_name) ||
+                text(boss.name),
+              roleName: text(resolvedById.get(boss.personId)?.roleName),
+            });
+          }
+        }
+        nivel = siguiente;
+      }
+      return lista;
+    };
+
+    const docentes: FuenteDocente[] = [];
+    const lideres = new Map<string, FuenteLider>();
+    for (const [id, row] of firstRowById) {
+      const resolved = resolvedById.get(id);
+      if (!resolved) continue;
+      if (
+        !isTeacherDirectoryRow({
+          fullName: row.full_name,
+          document: row.document,
+          roleName: resolved.roleName,
+        })
+      ) {
+        continue;
+      }
+      docentes.push({
+        personId: id,
+        fullName: text(row.full_name),
+        roleName: text(resolved.roleName),
+        workSchedule: row.work_schedule,
+        modality: row.modality,
+        bossIds: resolved.bosses.map((boss) => boss.personId),
+      });
+      for (const boss of resolved.bosses) {
+        if (lideres.has(boss.personId)) continue;
+        // Un jefe inactivo no tiene filas propias: nombre de la arista, sin cargo.
+        const bossRow = firstRowById.get(boss.personId);
+        lideres.set(boss.personId, {
+          personId: boss.personId,
+          fullName: text(bossRow?.full_name) || text(boss.name),
+          roleName: bossRow
+            ? text(resolvedById.get(boss.personId)?.roleName)
+            : '',
+          schoolName: text(bossRow?.school_name),
+          areaName: text(bossRow?.area_name),
+          activo: boss.isActive,
+          coordinacionArea: coordinationAreaById.get(boss.personId) ?? null,
+          superiores: superioresDe(boss.personId),
+        });
+      }
+    }
+    // Docentes activos que no están en el mapa vigente → «Sin líder asignado».
+    let fueraDelMapa = 0;
+    for (const row of teacherRows) {
+      const id = text(row.person_id);
+      if (firstRowById.has(id)) continue;
+      if (
+        !isTeacherDirectoryRow({
+          fullName: row.full_name,
+          document: row.document,
+          roleName: row.role_name,
+        })
+      ) {
+        continue;
+      }
+      fueraDelMapa += 1;
+      docentes.push({
+        personId: id,
+        fullName: text(row.full_name),
+        roleName: text(row.role_name),
+        workSchedule: row.work_schedule,
+        modality: row.modality,
+        bossIds: [],
+      });
+    }
+    this.log.log(
+      `[OrgChartDirectoryExport] docentes enMapa=${docentes.length - fueraDelMapa} fueraDelMapa=${fueraDelMapa} lideres=${lideres.size} lideresSinCoordinacion=${[...lideres.values()].filter((l) => !l.coordinacionArea).length} version=${versionId}`,
+    );
+
+    try {
+      const { buffer, docentes: total } = await this.pdfExport.generarDocentes({
+        docentes,
+        lideres,
+        versionLabel,
+        generadoEn: new Date(),
+      });
+      return {
+        filename: `docentes-por-lider-${directoryExportDateStamp()}.pdf`,
+        buffer,
+        versionId,
+        rowCount: total,
+      };
+    } catch (error) {
+      throw pdfUnavailable(error);
     }
   }
 
@@ -645,26 +893,10 @@ export class OrgChartDirectoryExportService {
   }> {
     const { queryRows, overrides, versionLabel, versionId } =
       await this.loadActiveDirectoryRows(viewer);
-
-    const resolvedById = resolveDirectoryPeople(
-      queryRows.map((row) => ({
-        personId: text(row.person_id),
-        bossId: row.boss_id == null ? null : text(row.boss_id),
-        relationId: row.relation_id == null ? null : text(row.relation_id),
-        bossName: text(row.boss_name),
-        bossEduEmail: text(row.boss_edu_email),
-        bossIsActive: row.boss_is_active,
-        baseRoleName: text(row.base_role_name),
-      })),
+    const { resolvedById, firstRowById } = resolveQueryRows(
+      queryRows,
       overrides,
     );
-
-    // Los datos personales son los mismos en todas las ubicaciones: primera fila.
-    const firstRowById = new Map<string, DirectoryQueryRow>();
-    for (const row of queryRows) {
-      const id = text(row.person_id);
-      if (!firstRowById.has(id)) firstRowById.set(id, row);
-    }
 
     const people: DirectoryPerson[] = [];
     for (const [id, row] of firstRowById) {
@@ -710,6 +942,38 @@ export class OrgChartDirectoryExportService {
     overrides: RoleNameOverrides;
     versionLabel: string;
     versionId: string;
+  }>;
+  private async loadActiveDirectoryRows<E>(
+    viewer: OrgViewerContext,
+    /**
+     * Lectura adicional en la MISMA instantánea (p. ej. docentes que no están
+     * en el mapa). Recibe las personas de coordinaciones retiradas.
+     */
+    extra: (
+      manager: EntityManager,
+      versionId: string,
+      hidden: ReadonlySet<string>,
+    ) => Promise<E>,
+  ): Promise<{
+    queryRows: DirectoryQueryRow[];
+    overrides: RoleNameOverrides;
+    versionLabel: string;
+    versionId: string;
+    extra: E;
+  }>;
+  private async loadActiveDirectoryRows<E>(
+    viewer: OrgViewerContext,
+    extra?: (
+      manager: EntityManager,
+      versionId: string,
+      hidden: ReadonlySet<string>,
+    ) => Promise<E>,
+  ): Promise<{
+    queryRows: DirectoryQueryRow[];
+    overrides: RoleNameOverrides;
+    versionLabel: string;
+    versionId: string;
+    extra?: E;
   }> {
     const plan = await this.versionService.resolveReadPlan(viewer, {});
     const versionId = plan.globalVersionId;
@@ -718,7 +982,7 @@ export class OrgChartDirectoryExportService {
       version.is_active ? ' (activa)' : ''
     }`;
 
-    const { queryRows, overrides } = await runWithOrgChartVersionReadPlan(
+    const { queryRows, overrides, adicional } = await runWithOrgChartVersionReadPlan(
       plan,
       () =>
         this.inReadOnlySnapshot(async (manager) => {
@@ -749,11 +1013,16 @@ export class OrgChartDirectoryExportService {
               versionId,
               { manager },
             );
-          return { queryRows: rows, overrides: roleOverrides };
+          const adicional = extra
+            ? await extra(manager, versionId, hidden ?? new Set<string>())
+            : undefined;
+          return { queryRows: rows, overrides: roleOverrides, adicional };
         }),
     );
 
-    return { queryRows, overrides, versionLabel, versionId };
+    return extra
+      ? { queryRows, overrides, versionLabel, versionId, extra: adicional as E }
+      : { queryRows, overrides, versionLabel, versionId };
   }
 
   /**
@@ -784,6 +1053,18 @@ export class OrgChartDirectoryExportService {
       await runner.release();
     }
   }
+}
+
+/** Fallo del renderizador → 503 con mensaje claro; el código técnico va a la auditoría. */
+function pdfUnavailable(error: unknown): unknown {
+  if (!(error instanceof PdfRenderError)) return error;
+  return Object.assign(
+    new ServiceUnavailableException({
+      message: 'No se pudo generar el PDF en este momento. Intenta de nuevo.',
+      code: error.codigoAuditoria,
+    }),
+    { codigoAuditoria: error.codigoAuditoria },
+  );
 }
 
 /**

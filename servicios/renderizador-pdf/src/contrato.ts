@@ -90,10 +90,65 @@ export type PdfDocumentModel = {
   anexo: PdfCoordinacion | null;
   textos: Record<string, { texto: string; aprobado: boolean }>;
 };
-export type SolicitudRender = {
-  contrato: typeof CONTRATO;
-  modelo: PdfDocumentModel;
-  fotos: Record<string, { grande: boolean }>;
+/**
+ * Contrato `organigrama-pdf-docentes/1` (11-dic-2026): docentes por líder.
+ *
+ * Documento propio (portada, índice de líderes y listas), no una variante del
+ * organigrama. Por decisión institucional los docentes NO llevan foto: el
+ * contrato no admite fotos (`fotos` debe ser {} y no se aceptan partes `foto`).
+ * Cada docente: nombre y cargo (derivado del contrato por el backend).
+ */
+export const CONTRATO_DOCENTES = 'organigrama-pdf-docentes/1';
+
+export type PdfDocente = { id: string; nombre: string; cargo: string };
+export type PdfLiderDocentes = {
+  id: string;
+  nombre: string;
+  cargo: string;
+  /** Escuela o área del líder (agrupa el índice); '' si no se conoce. */
+  grupo: string;
+  /** Clave de su coordinación en `modelo.coordinaciones` ('' = fuera de las coordinaciones). */
+  coordinacion: string;
+  /**
+   * Clave de su subcoordinación en `modelo.subcoordinaciones` ('' = ninguna):
+   * equipo con identidad propia dentro de su coordinación (escuelas de
+   * Operación Académica). Debe pertenecer a la coordinación del líder.
+   */
+  subcoordinacion: string;
+  /** El líder está inactivo en Orbit pero sus docentes aún cuelgan de él. */
+  inactivo: boolean;
+  docentes: PdfDocente[];
+};
+export type PdfDocentesModel = {
+  tipo: 'docentes';
+  version: string;
+  fecha: string;
+  fechaCorta: string;
+  /** Docentes distintos del documento (uno con dos líderes cuenta una vez). */
+  totalDocentes: number;
+  /** Identidad de las coordinaciones de los líderes (marca de agua y acentos). */
+  coordinaciones: Array<{ clave: string; seccion: PdfSeccion }>;
+  /** Identidad de las subcoordinaciones (icono y color propios dentro de una coordinación). */
+  subcoordinaciones: Array<{ clave: string; coordinacion: string; seccion: PdfSeccion }>;
+  lideres: PdfLiderDocentes[];
+  /** Docentes sin líder en la versión vigente. */
+  sinLider: PdfDocente[];
+  textos: Record<string, { texto: string; aprobado: boolean }>;
+};
+
+export type SolicitudRender =
+  | { contrato: typeof CONTRATO; modelo: PdfDocumentModel; fotos: Record<string, { grande: boolean }> }
+  | { contrato: typeof CONTRATO_DOCENTES; modelo: PdfDocentesModel; fotos: Record<string, never> };
+
+/** Modelo que acepta el motor (organigrama o docentes). */
+export type ModeloPdf = PdfDocumentModel | PdfDocentesModel;
+export const esModeloDocentes = (m: ModeloPdf): m is PdfDocentesModel =>
+  (m as PdfDocentesModel).tipo === 'docentes';
+
+export const LIMITES_DOCENTES = {
+  lideres: 1000,
+  /** Ubicaciones (un docente con dos líderes aparece dos veces). */
+  ubicaciones: 6000,
 };
 
 export const LIMITES_MODELO = {
@@ -249,8 +304,99 @@ export function validarSolicitud(dato: unknown, iconos: ReadonlySet<string>): So
     ent(c.niveles, `${r}.niveles`, 100);
   };
 
+  const textosDe = (v: unknown, r: string) => {
+    const textos = obj(v, r);
+    const claves = Object.keys(textos);
+    if (claves.length > LIMITES_MODELO.textos) throw new ErrorContrato(r, 'demasiados textos');
+    for (const k of claves) {
+      txt(k, `${r}[${k}]`, 80, CLAVE);
+      const t = obj(textos[k], `${r}.${k}`);
+      txt(t.texto, `${r}.${k}.texto`, LIMITES_MODELO.texto);
+      bool(t.aprobado, `${r}.${k}.aprobado`);
+    }
+  };
+
+  /** organigrama-pdf-docentes/1: sin fotos; cada docente con id, nombre y cargo. */
+  const validarDocentes = (s: Record<string, unknown>): SolicitudRender => {
+    const m = obj(s.modelo, 'modelo');
+    if (m.tipo !== 'docentes') throw new ErrorContrato('modelo.tipo', 'se esperaba «docentes»');
+    txt(m.version, 'modelo.version', LIMITES_MODELO.corto * 2);
+    txt(m.fecha, 'modelo.fecha', 60);
+    txt(m.fechaCorta, 'modelo.fechaCorta', 30);
+    const total = ent(m.totalDocentes, 'modelo.totalDocentes');
+    let ubicaciones = 0;
+    const distintos = new Set<string>();
+    const docente = (v: unknown, r: string) => {
+      const d = obj(v, r);
+      distintos.add(txt(d.id, `${r}.id`, 15, ID));
+      txt(d.nombre, `${r}.nombre`, LIMITES_MODELO.nombre);
+      txt(d.cargo, `${r}.cargo`, LIMITES_MODELO.cargo);
+      ubicaciones += 1;
+      if (ubicaciones > LIMITES_DOCENTES.ubicaciones) throw new ErrorContrato(r, 'demasiados docentes');
+    };
+    const coordinaciones = new Set<string>();
+    arr(m.coordinaciones, 'modelo.coordinaciones', LIMITES_MODELO.coordinaciones).forEach((v, i) => {
+      const r = `modelo.coordinaciones[${i}]`;
+      const c = obj(v, r);
+      const clave = txt(c.clave, `${r}.clave`, 80, CLAVE);
+      if (coordinaciones.has(clave)) throw new ErrorContrato(`${r}.clave`, 'coordinación repetida');
+      coordinaciones.add(clave);
+      seccion(c.seccion, `${r}.seccion`);
+    });
+    const subcoordinaciones = new Map<string, string>();
+    arr(m.subcoordinaciones, 'modelo.subcoordinaciones', LIMITES_MODELO.coordinaciones).forEach((v, i) => {
+      const r = `modelo.subcoordinaciones[${i}]`;
+      const c = obj(v, r);
+      const clave = txt(c.clave, `${r}.clave`, 80, CLAVE);
+      if (subcoordinaciones.has(clave) || coordinaciones.has(clave)) throw new ErrorContrato(`${r}.clave`, 'subcoordinación repetida');
+      const coord = txt(c.coordinacion, `${r}.coordinacion`, 80, CLAVE);
+      if (!coordinaciones.has(coord)) throw new ErrorContrato(`${r}.coordinacion`, 'coordinación no declarada');
+      subcoordinaciones.set(clave, coord);
+      seccion(c.seccion, `${r}.seccion`);
+    });
+    const lideres = new Set<string>();
+    arr(m.lideres, 'modelo.lideres', LIMITES_DOCENTES.lideres).forEach((v, i) => {
+      const r = `modelo.lideres[${i}]`;
+      const l = obj(v, r);
+      const id = txt(l.id, `${r}.id`, 15, ID);
+      if (lideres.has(id)) throw new ErrorContrato(`${r}.id`, 'líder repetido');
+      lideres.add(id);
+      txt(l.nombre, `${r}.nombre`, LIMITES_MODELO.nombre);
+      txt(l.cargo, `${r}.cargo`, LIMITES_MODELO.cargo);
+      txt(l.grupo, `${r}.grupo`, LIMITES_MODELO.corto * 2);
+      const coord = txt(l.coordinacion, `${r}.coordinacion`, 80);
+      if (coord && !coordinaciones.has(coord)) throw new ErrorContrato(`${r}.coordinacion`, 'coordinación no declarada');
+      const sub = txt(l.subcoordinacion, `${r}.subcoordinacion`, 80);
+      if (sub && !subcoordinaciones.has(sub)) throw new ErrorContrato(`${r}.subcoordinacion`, 'subcoordinación no declarada');
+      if (sub && subcoordinaciones.get(sub) !== coord) throw new ErrorContrato(`${r}.subcoordinacion`, 'no pertenece a la coordinación del líder');
+      bool(l.inactivo, `${r}.inactivo`);
+      const lista = arr(l.docentes, `${r}.docentes`, LIMITES_DOCENTES.ubicaciones);
+      if (!lista.length) throw new ErrorContrato(`${r}.docentes`, 'líder sin docentes');
+      const propios = new Set<string>();
+      lista.forEach((d, j) => {
+        docente(d, `${r}.docentes[${j}]`);
+        const did = (d as { id: string }).id;
+        if (propios.has(did)) throw new ErrorContrato(`${r}.docentes[${j}].id`, 'docente repetido en el mismo líder');
+        propios.add(did);
+      });
+    });
+    const sinLider = new Set<string>();
+    arr(m.sinLider, 'modelo.sinLider', LIMITES_DOCENTES.ubicaciones).forEach((d, i) => {
+      docente(d, `modelo.sinLider[${i}]`);
+      const did = (d as { id: string }).id;
+      if (sinLider.has(did)) throw new ErrorContrato(`modelo.sinLider[${i}].id`, 'docente repetido');
+      sinLider.add(did);
+    });
+    if (total !== distintos.size) throw new ErrorContrato('modelo.totalDocentes', 'no coincide con los docentes del documento');
+    textosDe(m.textos, 'modelo.textos');
+    const f = obj(s.fotos, 'fotos');
+    if (Object.keys(f).length) throw new ErrorContrato('fotos', 'el documento de docentes no admite fotos');
+    return s as unknown as SolicitudRender;
+  };
+
   const s = obj(dato, 'solicitud');
-  if (s.contrato !== CONTRATO) throw new ErrorContrato('solicitud.contrato', `se esperaba ${CONTRATO}`);
+  if (s.contrato === CONTRATO_DOCENTES) return validarDocentes(s);
+  if (s.contrato !== CONTRATO) throw new ErrorContrato('solicitud.contrato', `se esperaba ${CONTRATO} o ${CONTRATO_DOCENTES}`);
   const m = obj(s.modelo, 'modelo');
   txt(m.version, 'modelo.version', LIMITES_MODELO.corto * 2);
   txt(m.fecha, 'modelo.fecha', 60);

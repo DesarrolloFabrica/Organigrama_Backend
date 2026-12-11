@@ -312,6 +312,23 @@ export class OrgChartController {
   }
 
   /**
+   * PDF «Docentes por líder» de la versión vigente: cada líder con sus docentes
+   * directos (nombre y cargo del contrato, sin fotos) y los docentes sin líder.
+   * Mismo permiso ORG_DIRECTORY_EXPORT_PDF y misma auditoría que el PDF.
+   */
+  @Get('export/pdf-docentes')
+  @Header('Cache-Control', 'no-store, no-cache, must-revalidate')
+  async exportActivePdfDocentes(@Req() req: Request): Promise<StreamableFile> {
+    const file = await this.directoryExportService.exportActivePdfDocentes(
+      buildOrgViewerContext(req),
+    );
+    return new StreamableFile(file.buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${file.filename}"`,
+    });
+  }
+
+  /**
    * Lista las vacantes desde el schema externo `vacancies` (solo lectura).
    *
    * Devuelve un DTO limpio para el frontend, enriquecido con nombres de core

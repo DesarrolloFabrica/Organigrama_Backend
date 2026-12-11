@@ -384,6 +384,39 @@ export function identidadDeLider(persona: {
   return { icono: regla.icono, color, nombre: regla.nombre };
 }
 
+/**
+ * Subcoordinación (equipo con identidad propia dentro de una coordinación,
+ * p. ej. las escuelas de Operación Académica) a la que pertenece una persona.
+ *  1. Estructural, como el PDF del organigrama: la persona o el superior más
+ *     cercano (`cadena`, del más cercano al más lejano) que el aplicativo
+ *     identifica como líder de un equipo de ESA coordinación (identidadDeLider).
+ *  2. Si no hay, su agrupador de core.school con las reglas de PDF_EQUIPOS.
+ * El nombre es el del aplicativo («Escuela de Ingenierías»). null = sin
+ * subcoordinación (p. ej. Especializaciones, que no tiene equipos con icono).
+ */
+export function identidadDeSubcoordinacion(
+  claveCoordinacion: string,
+  cadena: ReadonlyArray<{ id: string; fullName: string; roleName: string }>,
+  schoolName: string,
+): { icono: string; color: string; nombre: string } | null {
+  if (!claveCoordinacion) return null;
+  const deLaCoordinacion = (icono: string) =>
+    PDF_EQUIPOS.some(
+      (e) => e.coordinacion === claveCoordinacion && e.icono === icono,
+    );
+  for (const persona of cadena) {
+    const identidad = identidadDeLider(persona);
+    if (identidad && deLaCoordinacion(identidad.icono)) return identidad;
+  }
+  const escuela = schoolName.trim();
+  if (!escuela) return null;
+  const { icono, color } = identidadDeEquipo(claveCoordinacion, escuela);
+  if (!icono) return null;
+  const nombre =
+    PDF_LIDERES.find((r) => r.icono === icono)?.nombre ?? tipoTitulo(escuela);
+  return { icono, color, nombre };
+}
+
 /** Sección de la Dirección (la raíz) según su área. */
 export function seccionDireccion(areaName: string): PdfSeccion {
   const { seccion } = seccionDeArea(areaName);

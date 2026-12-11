@@ -23,12 +23,19 @@
  * - Logs: solo conteos, tiempos y códigos; nunca nombres, fotos ni el PDF.
  */
 import { randomUUID } from 'node:crypto';
+import type { PdfDocentesModel } from './pdf-docentes.builder';
 import type { PdfDocumentModel } from './pdf-document.model';
 import type { PdfExportConfig } from './pdf-export.config';
 import type { PdfFotoOriginal } from './pdf-photos.service';
 import { ProveedorTokenRender } from './pdf-render-token';
 
 export const CONTRATO_RENDER = 'organigrama-pdf/1';
+/** Docentes por líder (11-dic-2026): sin fotos; ver pdf-docentes.builder.ts. */
+export const CONTRATO_RENDER_DOCENTES = 'organigrama-pdf-docentes/1';
+
+export type ContratoRender =
+  | typeof CONTRATO_RENDER
+  | typeof CONTRATO_RENDER_DOCENTES;
 
 /** Códigos cortos de fallo (van a la auditoría y a la respuesta; sin datos personales). */
 export type PdfCodigoFallo =
@@ -152,7 +159,9 @@ export class PdfRenderClient {
   async generar(
     config: PdfExportConfig,
     entrada: {
-      modelo: PdfDocumentModel;
+      modelo: PdfDocumentModel | PdfDocentesModel;
+      /** Por defecto organigrama-pdf/1. El de docentes no admite fotos. */
+      contrato?: ContratoRender;
       fotos: ReadonlyMap<string, PdfFotoOriginal>;
       grandes: ReadonlySet<string>;
       idSolicitud?: string;
@@ -162,6 +171,13 @@ export class PdfRenderClient {
       throw new PdfRenderError(
         'PDF_RENDER_NOT_CONFIGURED',
         'PDF_RENDER_URL no está configurada.',
+      );
+    }
+    const contrato = entrada.contrato ?? CONTRATO_RENDER;
+    if (contrato === CONTRATO_RENDER_DOCENTES && entrada.fotos.size > 0) {
+      throw new PdfRenderError(
+        'PDF_RENDER_CONTRACT_REJECTED',
+        'El documento de docentes no admite fotos.',
       );
     }
     const idSolicitud = entrada.idSolicitud ?? randomUUID();
@@ -190,7 +206,7 @@ export class PdfRenderClient {
       partes.push([id, new Blob([new Uint8Array(foto.bytes)], { type: foto.contentType })]);
     }
     const solicitud = JSON.stringify({
-      contrato: CONTRATO_RENDER,
+      contrato,
       modelo: entrada.modelo,
       fotos: anuncio,
     });
@@ -286,7 +302,7 @@ export class PdfRenderClient {
     }
     if (
       !/^application\/pdf\b/i.test(r.headers.get('content-type') ?? '') ||
-      r.headers.get('x-pdf-contrato') !== CONTRATO_RENDER ||
+      r.headers.get('x-pdf-contrato') !== contrato ||
       pdf.subarray(0, 5).toString('latin1') !== '%PDF-'
     ) {
       throw new PdfRenderError(

@@ -107,14 +107,18 @@
     P.recursos = datos.recursos;
     P.fotos = datos.fotos || {};
     P.textos = datos.modelo.textos || {};
-    const modelo = normalizar(datos.modelo, P.fotos);
+    // organigrama-pdf-docentes/1: documento propio, sin fotos (docentes.js).
+    const esDocentes = datos.modelo.tipo === 'docentes';
+    const modelo = esDocentes ? datos.modelo : normalizar(datos.modelo, P.fotos);
 
     await tipografias();
     const faltantes = ['Sora', 'Inter', 'JetBrains Mono'].filter((f) => !document.fonts.check(`600 12px "${f}"`));
     if (faltantes.length) throw new Error(`Tipografías no disponibles: ${faltantes.join(', ')}`);
 
     const escenario = document.getElementById('escenario');
-    const { paginas, refs } = P.construirDocumento(modelo, escenario);
+    const { paginas, refs } = esDocentes
+      ? P.construirDocumentoDocentes(modelo, escenario)
+      : P.construirDocumento(modelo, escenario);
     const documento = document.getElementById('documento');
     paginas.forEach((p) => documento.appendChild(p));
     escenario.remove();
@@ -124,7 +128,7 @@
     // Todas las imágenes decodificadas antes de imprimir (las dañadas no frenan).
     await Promise.all([...document.images].map((img) => (img.decode ? img.decode().catch(() => null) : null)));
     // Control de calidad: textos que no caben en su caja (no debería haber ninguno).
-    const avisos = P.detectarDesbordes(paginas);
+    const avisos = P.detectarDesbordes(paginas).concat(esDocentes ? P.desbordesDocentes(paginas) : []);
     window.__PDF_LISTO = { paginas: paginas.length, avisos };
   }
 

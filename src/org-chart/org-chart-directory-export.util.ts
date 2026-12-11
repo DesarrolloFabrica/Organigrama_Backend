@@ -38,6 +38,23 @@ export function shouldIncludeDirectoryRow(row: {
   return true;
 }
 
+/**
+ * Docente del PDF «Docentes por líder»: exactamente las personas que
+ * `shouldIncludeDirectoryRow` excluye por ser docentes de planta (no vacantes).
+ */
+export function isTeacherDirectoryRow(row: {
+  fullName: string | null | undefined;
+  document: string | null | undefined;
+  roleName: string | null | undefined;
+}): boolean {
+  if (isVacancyDisplayName(row.fullName)) return false;
+  if ((row.document ?? '').trim().toUpperCase().startsWith('VAC-')) {
+    return false;
+  }
+  if (isVacancyRoleName(row.roleName)) return false;
+  return isRegularDocenteRole(row.roleName);
+}
+
 /** Zona horaria institucional para la fecha de los archivos exportados. */
 export const DIRECTORY_EXPORT_TIME_ZONE = 'America/Bogota';
 

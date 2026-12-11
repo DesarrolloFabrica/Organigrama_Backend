@@ -1,7 +1,7 @@
 /** Contrato organigrama-pdf/1: lo válido pasa; lo demás se rechaza con la ruta del campo. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTRATO, dimensiones, ErrorContrato, tipoImagen, validarSolicitud } from '../src/contrato';
+import { CONTRATO, dimensiones, ErrorContrato, tipoImagen, validarSolicitud, type PdfDocumentModel } from '../src/contrato';
 import { modeloConGrupos, modeloMinimo, PNG_1X1 } from './ayudas';
 
 const ICONOS = new Set(['direccion', 'coordinacionGeneral', 'b2b']);
@@ -14,7 +14,7 @@ const rechaza = (dato: unknown, ruta: RegExp) =>
   assert.throws(() => validarSolicitud(dato, ICONOS), (e: unknown) => e instanceof ErrorContrato && ruta.test(e.ruta));
 
 test('un modelo válido pasa', () => {
-  assert.equal(validarSolicitud(solicitud(undefined, { '4': { grande: false } }), ICONOS).modelo.total, 4);
+  assert.equal((validarSolicitud(solicitud(undefined, { '4': { grande: false } }), ICONOS).modelo as PdfDocumentModel).total, 4);
 });
 
 test('versión de contrato distinta', () => rechaza({ ...solicitud(), contrato: 'organigrama-pdf/0' }, /solicitud\.contrato/));
@@ -57,7 +57,7 @@ test('grupos funcionales: partición exacta de los miembros (fase 7.1)', () => {
   const ICONOS_F = new Set([...ICONOS, 'fabrica', 'fabricaDesarrollo']);
   const base = () => modeloConGrupos();
   const valida = (m: ReturnType<typeof base>) => validarSolicitud({ contrato: CONTRATO, modelo: m, fotos: {} }, ICONOS_F);
-  assert.equal(valida(base()).modelo.coordinaciones[0].equipos[0].grupos?.length, 3);
+  assert.equal((valida(base()).modelo as PdfDocumentModel).coordinaciones[0].equipos[0].grupos?.length, 3);
   const falla = (cambiar: (g: NonNullable<ReturnType<typeof base>['coordinaciones'][0]['equipos'][0]['grupos']>) => void, motivo: RegExp) => {
     const m = base();
     cambiar(m.coordinaciones[0].equipos[0].grupos!);

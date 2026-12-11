@@ -14,7 +14,7 @@
  *   fuentes; scripts solo en línea (los de la plantilla).
  * - El renderizador, además, bloquea toda petición de red de la página.
  */
-import type { PdfDocumentModel } from './contrato';
+import { esModeloDocentes, type ModeloPdf } from './contrato';
 import type { PdfRecursos } from './plantilla';
 
 /** Separadores de línea y de párrafo Unicode (válidos en JSON, conflictivos en <script>). */
@@ -46,7 +46,7 @@ export const PDF_CSP =
 export function construirHtmlPdf(p: {
   estilos: string;
   script: string;
-  modelo: PdfDocumentModel;
+  modelo: ModeloPdf;
   recursos: PdfRecursos;
   /** personId → data URI de la foto ya optimizada. */
   fotos: Record<string, string>;
@@ -61,7 +61,7 @@ export function construirHtmlPdf(p: {
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${PDF_CSP}">
-<title>${escaparHtml(`Organigrama · ${p.modelo.direccion.seccion.nombre}`)}</title>
+<title>${escaparHtml(esModeloDocentes(p.modelo) ? 'Organigrama · Docentes por líder' : `Organigrama · ${p.modelo.direccion.seccion.nombre}`)}</title>
 <style>
 ${p.estilos}
 </style>

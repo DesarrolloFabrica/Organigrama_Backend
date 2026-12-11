@@ -12,8 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PdfDocumentModel } from './pdf-document.model';
 import type { PdfExportConfig } from './pdf-export.config';
+import type { PdfDocentesModel } from './pdf-docentes.builder';
 import {
   CONTRATO_RENDER,
+  CONTRATO_RENDER_DOCENTES,
   PdfRenderClient,
   PdfRenderError,
 } from './pdf-render.client';
@@ -104,6 +106,59 @@ async function codigoDe(p: Promise<unknown>): Promise<string> {
   }
   throw new Error('se esperaba un error');
 }
+
+describe('PdfRenderClient · docentes (organigrama-pdf-docentes/1)', () => {
+  const DOCENTES = { tipo: 'docentes', totalDocentes: 0 } as unknown as PdfDocentesModel;
+
+  it('envía el contrato de docentes sin fotos y acepta la respuesta de ese contrato', async () => {
+    const { c, llamadas } = cliente(() =>
+      Promise.resolve(
+        respuestaPdf(PDF, { 'x-pdf-contrato': CONTRATO_RENDER_DOCENTES, 'x-pdf-fotos': '0' }),
+      ),
+    );
+    const r = await c.generar(CONFIG, {
+      modelo: DOCENTES,
+      contrato: CONTRATO_RENDER_DOCENTES,
+      fotos: new Map(),
+      grandes: new Set(),
+    });
+    expect(r.pdf.equals(PDF)).toBe(true);
+    const fd = await formulario(llamadas[0].init);
+    const sol = JSON.parse(fd.get('solicitud') as string) as Record<string, unknown>;
+    expect(sol.contrato).toBe(CONTRATO_RENDER_DOCENTES);
+    expect(sol.fotos).toEqual({});
+    expect(fd.getAll('foto')).toHaveLength(0);
+  });
+
+  it('rechaza fotos antes de llamar al renderizador', async () => {
+    const { c, f } = cliente(() => Promise.resolve(respuestaPdf()));
+    expect(
+      await codigoDe(
+        c.generar(CONFIG, {
+          modelo: DOCENTES,
+          contrato: CONTRATO_RENDER_DOCENTES,
+          fotos: new Map([['7', foto(100)]]),
+          grandes: new Set(),
+        }),
+      ),
+    ).toBe('PDF_RENDER_CONTRACT_REJECTED');
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('una respuesta con el contrato del organigrama no se acepta como PDF de docentes', async () => {
+    const { c } = cliente(() => Promise.resolve(respuestaPdf()));
+    expect(
+      await codigoDe(
+        c.generar(CONFIG, {
+          modelo: DOCENTES,
+          contrato: CONTRATO_RENDER_DOCENTES,
+          fotos: new Map(),
+          grandes: new Set(),
+        }),
+      ),
+    ).toBe('PDF_RENDER_INVALID_RESPONSE');
+  });
+});
 
 describe('PdfRenderClient', () => {
   it('envía multipart con el contrato, el token de servicio y el id de solicitud; devuelve el PDF', async () => {

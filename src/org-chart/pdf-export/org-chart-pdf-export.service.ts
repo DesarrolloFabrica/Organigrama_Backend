@@ -26,7 +26,15 @@ import type { CoordinationPlacement } from '../org-chart-directory-coordinations
 import type { PdfGenerationStats } from './pdf-document.model';
 import { getPdfExportConfig } from './pdf-export.config';
 import { PdfPhotosService } from './pdf-photos.service';
-import { PdfRenderClient, PdfRenderError } from './pdf-render.client';
+import {
+  CONTRATO_RENDER_DOCENTES,
+  PdfRenderClient,
+  PdfRenderError,
+} from './pdf-render.client';
+import {
+  construirModeloDocentes,
+  type FuenteDocentes,
+} from './pdf-docentes.builder';
 import {
   construirEstructuraPdf,
   idsRetratoGrande,
@@ -179,6 +187,34 @@ export class OrgChartPdfExportService {
         `avisosMaquetacion=${stats.avisosMaquetacion} bloqueadas=${stats.solicitudesBloqueadas}`,
     );
     return { buffer: g.pdf, personas: modelo.total, stats };
+  }
+
+  /**
+   * PDF «Docentes por líder» (contrato organigrama-pdf-docentes/1). Sin fotos:
+   * no se descargan ni se envían. Debe llamarse dentro de `conTurno`.
+   */
+  async generarDocentes(
+    entrada: FuenteDocentes,
+  ): Promise<{ buffer: Buffer; docentes: number; paginas: number }> {
+    const config = getPdfExportConfig();
+    const t0 = Date.now();
+    const modelo = construirModeloDocentes(entrada);
+    const msDatos = Date.now() - t0;
+    await this.cliente.comprobar(config);
+    const g = await this.cliente.generar(config, {
+      modelo,
+      contrato: CONTRATO_RENDER_DOCENTES,
+      fotos: new Map(),
+      grandes: new Set(),
+    });
+    // Solo conteos y tiempos: nunca nombres ni cargos.
+    this.log.log(
+      `[OrgChartPdfExport] informe=docentes solicitud=${g.idSolicitud} paginas=${g.paginas} bytes=${g.pdf.length} ` +
+        `docentes=${modelo.totalDocentes} lideres=${modelo.lideres.length} sinLider=${modelo.sinLider.length} ` +
+        `enviados=${g.bytesEnviados} ms(datos=${msDatos} render=${g.msRender} llamada=${g.msLlamada}) ` +
+        `avisosMaquetacion=${g.avisosMaquetacion} bloqueadas=${g.solicitudesBloqueadas}`,
+    );
+    return { buffer: g.pdf, docentes: modelo.totalDocentes, paginas: g.paginas };
   }
 }
 

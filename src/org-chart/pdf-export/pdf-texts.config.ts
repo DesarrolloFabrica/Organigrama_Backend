@@ -92,5 +92,24 @@ export const PDF_TEXTOS: Readonly<Record<string, PdfTextoConfigurado>> = {
   },
 };
 
+/**
+ * Textos del PDF «Docentes por líder» (11-dic-2026). Aprobados por el
+ * responsable del proyecto el 11-dic-2026 (sin marca «Borrador»).
+ */
+export const PDF_TEXTOS_DOCENTES: Readonly<Record<string, PdfTextoConfigurado>> = {
+  docentesPortada: {
+    texto:
+      'Líderes y los docentes que dependen directamente de cada uno en la versión vigente del organigrama, con el cargo según su tipo de contrato.',
+    aprobado: true,
+    base: 'Decisiones del 11-dic-2026: un documento, solo docentes directos, cargo del contrato (jornada y modalidad).',
+  },
+  docentesSinLider: {
+    texto:
+      'Docentes activos que no dependen de ningún líder en la versión vigente del organigrama.',
+    aprobado: true,
+    base: 'Regla del exportador: docentes activos sin jefe efectivo en la versión vigente (incluye los que no están en el mapa).',
+  },
+};
+
 export const PDF_TEXTO_PENDIENTE =
   'Descripción pendiente de redactar y validar.';
