@@ -4,6 +4,24 @@ Documento para retomar el trabajo desde otro computador o en otra conversación.
 
 ## 1. Estado actual
 
+> **Actualización del 18-dic-2026: «2.º al mando» desde Planta Activa de Orbit, EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
+> - **Producción** (verificada en Cloud Run el 18-dic-2026):
+>   - backend `organigrama-backend-robusto-4042718` (rama `feat/segundo-al-mando-20261218`, sobre `86d972d`) al 100 %, etiqueta `segundo-mando`. Cloud Build `2b42668f`, 7 fotos indexadas;
+>   - frontend `organigrama-frontend-robusto-b2fdbea` (misma rama, sobre `54e93a9`) al 100 %, etiqueta `segundo-mando`. Imagen `organigrama-frontend:robusto-b2fdbea` (`sha256:dbd6046f…`), Cloud Build `96bcb5c8`.
+>   - Antes de este despliegue corrían `robusto-86d972d` (etiqueta `pdf-docentes`) y `robusto-54e93a9` (etiqueta `header`).
+> - **Qué cambió:**
+>   - Cada nodo trae `second_in_command_scopes`, leído de `core.person.second_in_command_scopes`, que Orbit administra en Planta Activa. Son las unidades en las que la persona es segunda al mando de su responsable. Se lee directo de la base compartida, sin HTTP a Orbit.
+>   - Solo en la versión vigente con Planta; las versiones históricas y los borradores lo devuelven vacío. Es un dato organizacional: se adjunta después de la redacción, igual que las novedades.
+>   - Si la base no tiene la columna o la consulta falla, sale vacío y el árbol no se rompe.
+>   - Frontend: píldora violeta «2.º al mando» junto a la de novedades. La unidad aparece en el título.
+> - **Validación:** jest de `src/org-chart` 933 OK; vitest 474 OK; API contra la copia local con admin y control negativo; revisiones con configuración idéntica a las anteriores; salud 200, foto y exportadores 401, dev-login 404; sin errores en los registros tras mover el tráfico.
+> - **Procedimiento del frontend usado:** `git archive` del commit → `gcloud builds submit <dir> --tag=…/organigrama-frontend:robusto-<sha7>` → `gcloud run deploy organigrama-frontend --image=… --revision-suffix=robusto-<sha7> --no-traffic --tag=<tag>` → `update-traffic`.
+> - **Base para los próximos despliegues:** backend debe contener `4042718`; frontend debe contener `b2fdbea`.
+> - **Reversión:**
+>   - Frontend: `gcloud run services update-traffic organigrama-frontend --to-revisions=organigrama-frontend-robusto-54e93a9=100 --region=us-central1 --project=it-fab-contenido-edu-5`.
+>   - Backend: `gcloud run services update-traffic organigrama-backend --to-revisions=organigrama-backend-robusto-86d972d=100 --region=us-central1 --project=it-fab-contenido-edu-5`.
+>   - Son independientes: el frontend anterior ignora el campo nuevo, y con el backend anterior la píldora simplemente no aparece. No hay datos que revertir.
+
 > **Actualización del 10-dic-2026 (19:35 UTC): docentes en el buscador de skills (programa + asignaturas), EN PRODUCCIÓN.** Esta nota prevalece sobre las siguientes.
 > - **Producción** (verificada en Cloud Run el 10-dic-2026):
 >   - backend `organigrama-backend-robusto-2c45b04` (rama `feat/skills-docentes-20261210`, sobre `9b6043f` = `7d3e343` + docs) al 100 %, etiqueta `docentes`. Cloud Build `8bab4295`, 7/7 fotos verificadas por SHA256;
