@@ -135,6 +135,12 @@ export type OrgNode = {
   current_workforce_event: OrgNodeWorkforceEvent | null;
   /** Cantidad de novedades vigentes (si > 1, el badge muestra +N). */
   current_workforce_event_count: number;
+  /**
+   * Unidades en las que esta persona es segunda al mando de su responsable,
+   * según Planta Activa de Orbit (`core.person.second_in_command_scopes`).
+   * Vacío si no lo es, o si la versión leída no es la vigente.
+   */
+  second_in_command_scopes: string[];
   hierarchy_id: string | null;
   area_id: string | null;
   school_id: string | null;

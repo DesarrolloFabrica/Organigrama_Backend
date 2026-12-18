@@ -26,6 +26,7 @@ function preserveOrgChartTechnicalFields(
   | 'direct_reports_count'
   | 'current_workforce_event'
   | 'current_workforce_event_count'
+  | 'second_in_command_scopes'
 > {
   return {
     nodeKind: node.nodeKind,
@@ -51,6 +52,9 @@ function preserveOrgChartTechnicalFields(
     current_workforce_event: node.current_workforce_event ?? null,
 
     current_workforce_event_count: node.current_workforce_event_count ?? 0,
+
+    // Dato organizacional (como el rol): no es parte de la ficha privada.
+    second_in_command_scopes: node.second_in_command_scopes ?? [],
   };
 }
 

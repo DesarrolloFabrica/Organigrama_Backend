@@ -18,6 +18,7 @@ function sampleNode(overrides: Partial<OrgNode> = {}): OrgNode {
     assignment_label: null,
     current_workforce_event: null,
     current_workforce_event_count: 0,
+    second_in_command_scopes: [],
     hierarchy_id: 'h2',
     hierarchy: {
       id: 'h2',

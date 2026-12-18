@@ -65,6 +65,7 @@ import type {
 import { ProfileService } from '../profile/profile.service';
 import { OrgChartVisibilityService } from './org-chart-visibility.service';
 import { OrgChartWorkforceEventsService } from './workforce-events/org-chart-workforce-events.service';
+import { OrgChartSecondInCommandService } from './org-chart-second-in-command.service';
 import {
   redactOrgChartSearchHit,
   redactOrgNodeTreeForViewer,
@@ -208,6 +209,8 @@ export class OrgChartService {
     private readonly workforceEvents: OrgChartWorkforceEventsService,
     @Optional()
     private readonly hiddenBranch?: OrgChartHiddenBranchService,
+    @Optional()
+    private readonly secondInCommand?: OrgChartSecondInCommandService,
   ) {}
 
   private nodeCacheKey(
@@ -244,7 +247,10 @@ export class OrgChartService {
           viewer.personId,
           await this.visibility.getVisibleDescendantIds(viewer, versionId),
         );
-    return this.workforceEvents.attachCurrentToTree(visible);
+    const withEvents = await this.workforceEvents.attachCurrentToTree(visible);
+    return this.secondInCommand
+      ? this.secondInCommand.attachToTree(withEvents)
+      : withEvents;
   }
 
   private async applyChildrenVisibility(
@@ -262,7 +268,10 @@ export class OrgChartService {
         redactOrgNodeTreeForViewer(node, viewer.personId, descendants),
       );
     }
-    return this.workforceEvents.attachCurrentToNodes(visible);
+    const withEvents = await this.workforceEvents.attachCurrentToNodes(visible);
+    return this.secondInCommand
+      ? this.secondInCommand.attachToNodes(withEvents)
+      : withEvents;
   }
 
   private async canViewerSeeFullProfile(
@@ -1819,6 +1828,8 @@ export class OrgChartService {
       assignment_label: assignmentLabel,
       current_workforce_event: null,
       current_workforce_event_count: 0,
+      // Se adjunta después, junto con las novedades (OrgChartSecondInCommandService).
+      second_in_command_scopes: [],
       hierarchy_id: person.hierarchy_id,
       hierarchy: hierarchy
         ? {
